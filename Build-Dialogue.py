@@ -12,8 +12,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.3.1-preview"
-DESCRIPTION = "Restore unused civilian stunt reactions and faction pickup introductions."
+VERSION = "0.4.0-preview"
+DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
 ENTRIES = {
@@ -45,6 +45,52 @@ PROFILES = (
     ("Boat Stunts", "Restore reactions to stunts on civilian boats.", (b"Boat",)),
     ("Roof and Boat Stunts", "Restore reactions to roof and boat stunts.", (b"Roof", b"Boat")),
 )
+
+
+STREET = {
+    b"Traffic": {
+        b"Stolen_Car": {b"female1_f": {149: 143}, b"male1_m": {153: 143, 149: 148},
+                         b"male2_m": {147: 148}},
+        b"CivilianEvadeCar": {b"female1_f": {40: 45}, b"female2_f": {38: 42},
+                               b"male1_m": {44: 42, 99: 45, 47: 49}, b"male2_m": {48: 49}},
+        b"AnnoyedRunOver": {b"male1_m": {203: 201}, b"male2_m": {202: 201}},
+    },
+    b"Contact": {
+        b"AnnoyedPush": {b"female1_f": {58: 59}, b"female2_f": {53: 51, 54: 49, 55: 59},
+                          b"male1_m": {196: 51, 199: 52, 198: 56, 200: 59}, b"male2_m": {53: 51, 57: 52}},
+        b"Grappled": {b"male1_m": {229: 227}},
+    },
+}
+STREET_RECORD = re.compile(
+    rb"\x03\x51\x41\x8e\x03(..)((Stolen_Car|CivilianEvadeCar|AnnoyedRunOver|AnnoyedPush|Grappled)\d+)"
+    rb"\x03\xc8\x6e\xca\x03(..)(wsim_(female[12]_f|male[12]_m)_\d{2,3})", re.DOTALL)
+
+
+def street_lines(data, lookup, groups):
+    rules = {event: voices for group in groups for event, voices in STREET[group].items()}
+    expected = {(event, voice, old) for event, voices in rules.items()
+                for voice, pairs in voices.items() for old in pairs}
+    remaining = expected.copy()
+
+    def replace(match):
+        event_size, event, kind, length, clip, voice = match.groups()
+        size = unpack("<H", length)[0]
+        key = kind, voice, int(clip[:size].rsplit(b"_", 1)[1])
+        if key not in remaining:
+            return match[0]
+        if unpack("<H", event_size)[0] != len(event) or size > len(clip):
+            raise ValueError("Malformed civilian voice record")
+        new = b"wsim_" + voice + b"_" + str(rules[kind][voice][key[2]]).encode()
+        require_voice(lookup, new)
+        if new in data:
+            raise ValueError(f"Expected an unused civilian clip: {new!r}")
+        remaining.remove(key)
+        return match[0][:-len(clip)-2] + pack("<H", len(new)) + new + clip[size:]
+
+    result = STREET_RECORD.sub(replace, data)
+    if remaining:
+        raise ValueError(f"Missing stock civilian events: {remaining}")
+    return result, len(expected)
 
 
 def read_archive(game, name):
@@ -129,6 +175,14 @@ def restore_enhanced_introduction(path, lookup, clip):
     return updated
 
 
+def selections():
+    for index in range(len(PROFILES)):
+        for traffic in range(2):
+            for contact in range(2):
+                if index or traffic or contact:
+                    yield index, traffic, contact
+
+
 def installer(enhanced):
     cover = "fomod\\cover.png"
     config = xml.Element("config")
@@ -145,13 +199,21 @@ def installer(enhanced):
         plugin = xml.SubElement(plugins, "plugin", name=name)
         xml.SubElement(plugin, "description").text = description
         xml.SubElement(plugin, "image", path=cover)
-        if stunts:
-            files = xml.SubElement(plugin, "files")
-            xml.SubElement(files, "file", source=f"Options\\{index}\\{SOUND_MAP}",
-                           destination=f"dropzone\\{SOUND_MAP}")
+        flags = xml.SubElement(plugin, "conditionFlags")
+        xml.SubElement(flags, "flag", name="Stunts").text = str(index)
         descriptor = xml.SubElement(plugin, "typeDescriptor")
         xml.SubElement(descriptor, "type", name="Recommended" if index == 3 else "Optional")
 
+    for flag, title, text in (("Traffic", "Traffic Reactions", "car thefts, near misses and collisions"),
+                              ("Contact", "Contact Reactions", "shoves and grapples")):
+        group = xml.SubElement(groups, "group", name=title, type="SelectExactlyOne")
+        choices = xml.SubElement(group, "plugins", order="Explicit")
+        for on in (0, 1):
+            choice = xml.SubElement(choices, "plugin", name="Restored Lines" if on else "Stock Lines")
+            xml.SubElement(choice, "description").text = ("Restore unused" if on else "Keep existing") + " reactions to " + text + "."
+            xml.SubElement(choice, "image", path=cover)
+            xml.SubElement(xml.SubElement(choice, "conditionFlags"), "flag", name=flag).text = str(on)
+            xml.SubElement(xml.SubElement(choice, "typeDescriptor"), "type", name="Recommended" if on else "Optional")
     group = xml.SubElement(groups, "group", name="Faction Pickups", type="SelectExactlyOne")
     plugins = xml.SubElement(group, "plugins", order="Explicit")
     pickup_profiles = [("Vanilla Pickups", "Pickups", "the original pickup assets")]
@@ -170,6 +232,15 @@ def installer(enhanced):
     xml.SubElement(stock, "image", path=cover)
     xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Recommended")
 
+    patterns = xml.SubElement(xml.SubElement(config, "conditionalFileInstalls"), "patterns")
+    for index, traffic, contact in selections():
+        pattern = xml.SubElement(patterns, "pattern")
+        deps = xml.SubElement(pattern, "dependencies", operator="And")
+        for key, value in (("Stunts", index), ("Traffic", traffic), ("Contact", contact)):
+            xml.SubElement(deps, "flagDependency", flag=key, value=str(value))
+        xml.SubElement(xml.SubElement(pattern, "files"), "file",
+                       source=f"Options\\{index}-{traffic}-{contact}\\{SOUND_MAP}", destination=f"dropzone\\{SOUND_MAP}")
+
     info = xml.Element("fomod")
     for name, content in (("Name", TITLE), ("Author", "Neonalig"), ("Version", VERSION),
                           ("Description", DESCRIPTION)):
@@ -186,11 +257,13 @@ def build(game, enhanced_pickups):
     lookup = read_archive(game, DIALOGUE_LOOKUP)
     config, info = installer(enhanced_pickups is not None)
     variants = {}
-    for index, (name, _, stunts) in enumerate(PROFILES):
-        if stunts:
-            data, restored = replace_stunt_lines(source, lookup, stunts)
-            variants[f"Options/{index}/{SOUND_MAP}"] = data
-            print(f"{name}: {len(restored)} restored voice references")
+    for index, traffic, contact in selections():
+        name, _, stunts = PROFILES[index]
+        data, restored = replace_stunt_lines(source, lookup, stunts)
+        groups = [group for group, enabled in zip(STREET, (traffic, contact)) if enabled]
+        data, count = street_lines(data, lookup, groups)
+        variants[f"Options/{index}-{traffic}-{contact}/{SOUND_MAP}"] = data
+        print(f"{name}: {len(restored)} stunt clips and {count} street reactions")
     for name, clip in INTRODUCTIONS.items():
         variants[f"Options/Pickups/{name}"] = restore_introduction(read_archive(game, name), lookup, clip)
         if enhanced_pickups is not None:

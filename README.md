@@ -15,3 +15,5 @@ python Build-Dialogue.py --game 'path/to/Just Cause 2'
 The builder reads `soundeventmap.bin` and the three stock pickup templates. It verifies every restored clip name against `dialog_mission_specific_lookup.bin`. The package uses the installed game voice banks.
 
 Add `--enhanced-pickups 'path/to/Enhanced Edition/dropzone'` to include the Enhanced Edition option. The builder checks the three input bundles against their supported hashes.
+
+Traffic Reactions restores 12 unused clips for vehicle thefts, near misses and collisions. Contact Reactions restores 11 for pushes and grapples. Both replace selected slots in the original voice pools. Select Stock Lines for either group to leave those events unchanged.
