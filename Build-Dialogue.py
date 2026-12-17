@@ -12,7 +12,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.4.0-preview"
+VERSION = "0.4.1-preview"
 DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -226,11 +226,12 @@ def installer(enhanced):
         files = xml.SubElement(introductions, "files")
         for name in INTRODUCTIONS:
             xml.SubElement(files, "file", source=f"Options\\{folder}\\{name}", destination=f"dropzone\\{name}")
-        xml.SubElement(xml.SubElement(introductions, "typeDescriptor"), "type", name="Optional")
+        xml.SubElement(xml.SubElement(introductions, "typeDescriptor"), "type",
+                       name="Recommended" if folder == pickup_profiles[-1][1] else "Optional")
     stock = xml.SubElement(plugins, "plugin", name="Keep Current Pickups")
     xml.SubElement(stock, "description").text = "Keep the pickup assets already installed."
     xml.SubElement(stock, "image", path=cover)
-    xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Recommended")
+    xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Optional")
 
     patterns = xml.SubElement(xml.SubElement(config, "conditionalFileInstalls"), "patterns")
     for index, traffic, contact in selections():

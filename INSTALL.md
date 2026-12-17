@@ -1,5 +1,7 @@
 # Cut Content Dialogue
 
+The installer preselects all restored reactions and the Enhanced Edition pickup option when included.
+
 1. In Vortex, select **Install From File** and choose the preview ZIP.
 2. Under **Civilian Reactions**, choose **Roof Stunts**, **Boat Stunts**, **Roof and Boat Stunts**, or **Stock Reactions**.
 3. Choose Stock Lines or Restored Lines separately for Traffic Reactions and Contact Reactions. The installer combines all reaction settings into one soundeventmap.bin. Let this mod win that file in Vortex.
