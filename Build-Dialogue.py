@@ -1,0 +1,149 @@
+"""Build the Cut Content Dialogue preview from an installed Steam game."""
+
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import re
+from struct import iter_unpack, pack, unpack
+import xml.etree.ElementTree as xml
+from zipfile import ZIP_DEFLATED, ZipFile
+
+
+ROOT = Path(__file__).resolve().parent
+TITLE = "Cut Content Dialogue"
+VERSION = "0.1.0-preview"
+DESCRIPTION = "Restore unused civilian reactions to vehicle stunts."
+SOUND_MAP = "soundeventmap.bin"
+DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
+ENTRIES = {
+    SOUND_MAP: (0x460F4B8C, "17e0466b2b52d57f09350883d4d33f5899a86525f8787e01eac295c9b1eb843e"),
+    DIALOGUE_LOOKUP: (0x1102795B, "ec2e2b25297455b2167aac3643fb2776a16cd9eddccc5101b39dba3d7ee0e58e"),
+}
+STUNT_RECORD = re.compile(
+    rb"\x03\x51\x41\x8e\x03(..)(RicoStunt(Roof|Boat)(\d+))"
+    rb"\x03\xc8\x6e\xca\x03(..)(wsim_(?:female[12]_f|male[12]_m)_\d{3})",
+    re.DOTALL,
+)
+LOOKUP_NAME = b"\x5e\x4f\xa7\xa6\x03"
+PROFILES = (
+    ("Stock Reactions", "Use the stock civilian reactions.", ()),
+    ("Roof Stunts", "Restore reactions to stunts on civilian car roofs.", (b"Roof",)),
+    ("Boat Stunts", "Restore reactions to stunts on civilian boats.", (b"Boat",)),
+    ("Roof and Boat Stunts", "Restore reactions to roof and boat stunts.", (b"Roof", b"Boat")),
+)
+
+
+def read_archive(game, name):
+    key, digest = ENTRIES[name]
+    table_path = game / "archives_win32/pc0.tab"
+    table = table_path.read_bytes()
+    if not table.startswith(b"\0\x08\0\0") or (len(table) - 4) % 12:
+        raise ValueError("Expected the Steam PC archive table")
+    entries = [(offset, length) for ident, offset, length in iter_unpack("<III", table[4:]) if ident == key]
+    if len(entries) != 1:
+        raise ValueError(f"Expected one stock {name}")
+    offset, length = entries[0]
+    if not 0 < length < 1024 * 1024:
+        raise ValueError(f"Unexpected size for {name}")
+    with table_path.with_suffix(".arc").open("rb") as archive:
+        archive.seek(offset)
+        data = archive.read(length)
+    if sha256(data).hexdigest() != digest:
+        raise ValueError(f"{name} differs from the supported Steam copy")
+    return data
+
+
+def replace_stunt_lines(original, lookup, stunts):
+    restored = set()
+    counts = {kind: 0 for kind in stunts}
+
+    def replace(match):
+        event_length, event, kind, event_slot, voice_length, voice = match.groups()
+        if unpack("<H", event_length)[0] != len(event) or unpack("<H", voice_length)[0] != len(voice):
+            raise ValueError("Unexpected stunt reaction record length")
+        slot = int(event_slot)
+        if kind not in stunts or slot % 2:
+            return match[0]
+        prefix, _ = voice.rsplit(b"_", 1)
+        new_voice = prefix + b"_" + str(61 + (slot - 7) % 9).encode("ascii")
+        record = LOOKUP_NAME + pack("<H", len(new_voice)) + new_voice
+        if lookup.count(record) != 1:
+            raise ValueError(f"Expected a unique stock audio lookup for {new_voice!r}")
+        counts[kind] += 1
+        restored.add(new_voice)
+        return match[0][:-len(voice) - 2] + pack("<H", len(new_voice)) + new_voice
+
+    result = STUNT_RECORD.sub(replace, original)
+    expected = {b"Roof": 12, b"Boat": 14}
+    if counts != {kind: expected[kind] for kind in stunts}:
+        raise ValueError(f"Unexpected number of restored reactions: {counts}")
+    return result, restored
+
+
+def installer():
+    cover = "fomod\\cover.png"
+    config = xml.Element("config")
+    xml.SubElement(config, "moduleName").text = TITLE
+    xml.SubElement(config, "moduleImage", path=cover)
+    required = xml.SubElement(config, "requiredInstallFiles")
+    xml.SubElement(required, "file", source="JC2CutContentDialogue-Install.md")
+    steps = xml.SubElement(config, "installSteps", order="Explicit")
+    page = xml.SubElement(steps, "installStep", name="Dialogue")
+    groups = xml.SubElement(page, "optionalFileGroups", order="Explicit")
+    group = xml.SubElement(groups, "group", name="Civilian Reactions", type="SelectExactlyOne")
+    plugins = xml.SubElement(group, "plugins", order="Explicit")
+    for index, (name, description, stunts) in enumerate(PROFILES):
+        plugin = xml.SubElement(plugins, "plugin", name=name)
+        xml.SubElement(plugin, "description").text = description
+        xml.SubElement(plugin, "image", path=cover)
+        if stunts:
+            files = xml.SubElement(plugin, "files")
+            xml.SubElement(files, "file", source=f"Options\\{index}\\{SOUND_MAP}",
+                           destination=f"dropzone\\{SOUND_MAP}")
+        descriptor = xml.SubElement(plugin, "typeDescriptor")
+        xml.SubElement(descriptor, "type", name="Recommended" if index == 3 else "Optional")
+
+    info = xml.Element("fomod")
+    for name, content in (("Name", TITLE), ("Author", "Neonalig"), ("Version", VERSION),
+                          ("Description", DESCRIPTION)):
+        xml.SubElement(info, name).text = content
+    groups = xml.SubElement(info, "Groups")
+    xml.SubElement(groups, "element").text = "Audio"
+    for element in (config, info):
+        xml.indent(element)
+    return tuple(xml.tostring(element, encoding="utf-8", xml_declaration=True) for element in (config, info))
+
+
+def build(game):
+    source = read_archive(game, SOUND_MAP)
+    lookup = read_archive(game, DIALOGUE_LOOKUP)
+    config, info = installer()
+    variants = {}
+    for index, (name, _, stunts) in enumerate(PROFILES):
+        if stunts:
+            data, restored = replace_stunt_lines(source, lookup, stunts)
+            variants[f"Options/{index}/{SOUND_MAP}"] = data
+            print(f"{name}: {len(restored)} restored voice references")
+
+    output = ROOT / "releases" / f"JC2-Cut-Content-Dialogue-{VERSION}.zip"
+    if output.exists():
+        raise ValueError(f"Preview already built: {output}")
+    stage = ROOT / "build"
+    stage.mkdir(exist_ok=True)
+    output.parent.mkdir(exist_ok=True)
+    temporary = stage / output.name
+    with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("fomod/ModuleConfig.xml", config)
+        archive.writestr("fomod/info.xml", info)
+        archive.write(ROOT / "artwork/cover.png", "fomod/cover.png")
+        archive.write(ROOT / "INSTALL.md", "JC2CutContentDialogue-Install.md")
+        for name, data in variants.items():
+            archive.writestr(name, data)
+    temporary.replace(output)
+    return output
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--game", required=True, type=Path, help="Just Cause 2 installation directory")
+    print(build(parser.parse_args().game))
