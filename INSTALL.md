@@ -2,8 +2,10 @@
 
 1. In Vortex, select **Install From File** and choose the preview ZIP.
 2. Under **Civilian Reactions**, choose **Roof Stunts**, **Boat Stunts**, **Roof and Boat Stunts**, or **Stock Reactions**.
-3. Under **Faction Pickups**, choose **Pickup Introductions** or **Stock Pickups**.
-4. Enable the mod and deploy. If Vortex reports a conflict for `soundeventmap.bin` or `geo.cbb.eez`, `geo.cdd.eez`, or `geo.csk.eez`, give this mod priority to hear the restored clips.
+3. Under **Faction Pickups**, choose **Enhanced Edition Pickups** for the supported Enhanced Edition build, **Vanilla Pickups** for the base game, or **Keep Current Pickups**.
+4. Enable the mod and deploy. If Vortex reports a conflict with Enhanced Edition for `geo.cbb.eez`, `geo.cdd.eez`, or `geo.csk.eez`, give **Enhanced Edition Pickups** priority. This option keeps Enhanced Edition's pickup changes and replaces the first dialogue cue.
+
+The Enhanced Edition option targets the three pickup files from `JC2-Enhanced-Edition-Active-FOMOD`. For custom pickup overrides, select **Keep Current Pickups**.
 
 ## Playtest
 

@@ -12,7 +12,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.2.0-preview"
+VERSION = "0.3.1-preview"
 DESCRIPTION = "Restore unused civilian stunt reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -33,6 +33,11 @@ INTRODUCTIONS = {
     "geo.cbb.eez": b"cbb_sloth_m_xx_06",
     "geo.cdd.eez": b"cdd_sloth_m_xx_06",
     "geo.csk.eez": b"csk_sloth_m_xx_06",
+}
+ENHANCED_PICKUPS = {
+    "geo.cbb.eez": "1f873a9e72de88c62d91c2f44f7319abed9de1c6d44d8514a63f05ff4b7e05dc",
+    "geo.cdd.eez": "ac9d4e5323ffff89ad9959a396f692fa1e296676e1b3b69d32f5b8edbfe42816",
+    "geo.csk.eez": "c7ae316ff53b5f806f11f361c5c1698d83a34ee02311d947414e34aa3da3eecc",
 }
 PROFILES = (
     ("Stock Reactions", "Use the stock civilian reactions.", ()),
@@ -104,7 +109,27 @@ def restore_introduction(original, lookup, clip):
     return zlib.compress(decoded.replace(stock, replacement), 1)
 
 
-def installer():
+def restore_enhanced_introduction(path, lookup, clip):
+    require_voice(lookup, clip)
+    original = path.read_bytes()
+    if sha256(original).hexdigest() != ENHANCED_PICKUPS[path.name]:
+        raise ValueError(f"{path.name} differs from the supported Enhanced Edition copy")
+
+    stock = b"combat_rico_m_26"
+    binary = b"\xff\xff\xff\xff\x03\0\0\0\x14\x02\0\0" + stock + b"\0\0"
+    markup = b'\t\t<value name="cue_name" type="string">' + stock + b"</value>\r\n"
+    # Use the existing binary string padding and one XML indentation tab to keep SARC offsets fixed.
+    edits = ((binary, binary[:-len(stock) - 2] + clip + b"\0"),
+             (markup, markup[1:].replace(stock, clip)))
+    updated = original
+    for before, after in edits:
+        if len(before) != len(after) or updated.count(before) != 1:
+            raise ValueError(f"Expected one Enhanced Edition pickup dialogue record in {path.name}")
+        updated = updated.replace(before, after)
+    return updated
+
+
+def installer(enhanced):
     cover = "fomod\\cover.png"
     config = xml.Element("config")
     xml.SubElement(config, "moduleName").text = TITLE
@@ -129,17 +154,21 @@ def installer():
 
     group = xml.SubElement(groups, "group", name="Faction Pickups", type="SelectExactlyOne")
     plugins = xml.SubElement(group, "plugins", order="Explicit")
-    introductions = xml.SubElement(plugins, "plugin", name="Pickup Introductions")
-    xml.SubElement(introductions, "description").text = "Play the original Sloth Demon introductions in the pickup dialogue slots."
-    xml.SubElement(introductions, "image", path=cover)
-    files = xml.SubElement(introductions, "files")
-    for name in INTRODUCTIONS:
-        xml.SubElement(files, "file", source=f"Options\\Pickups\\{name}", destination=f"dropzone\\{name}")
-    xml.SubElement(xml.SubElement(introductions, "typeDescriptor"), "type", name="Recommended")
-    stock = xml.SubElement(plugins, "plugin", name="Stock Pickups")
-    xml.SubElement(stock, "description").text = "Use the stock pickup dialogue."
+    pickup_profiles = [("Vanilla Pickups", "Pickups", "the original pickup assets")]
+    if enhanced:
+        pickup_profiles.append(("Enhanced Edition Pickups", "EnhancedPickups", "the Enhanced Edition pickup assets"))
+    for label, folder, assets in pickup_profiles:
+        introductions = xml.SubElement(plugins, "plugin", name=label)
+        xml.SubElement(introductions, "description").text = f"Restore Sloth Demon introductions using {assets}."
+        xml.SubElement(introductions, "image", path=cover)
+        files = xml.SubElement(introductions, "files")
+        for name in INTRODUCTIONS:
+            xml.SubElement(files, "file", source=f"Options\\{folder}\\{name}", destination=f"dropzone\\{name}")
+        xml.SubElement(xml.SubElement(introductions, "typeDescriptor"), "type", name="Optional")
+    stock = xml.SubElement(plugins, "plugin", name="Keep Current Pickups")
+    xml.SubElement(stock, "description").text = "Keep the pickup assets already installed."
     xml.SubElement(stock, "image", path=cover)
-    xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Optional")
+    xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Recommended")
 
     info = xml.Element("fomod")
     for name, content in (("Name", TITLE), ("Author", "Neonalig"), ("Version", VERSION),
@@ -152,10 +181,10 @@ def installer():
     return tuple(xml.tostring(element, encoding="utf-8", xml_declaration=True) for element in (config, info))
 
 
-def build(game):
+def build(game, enhanced_pickups):
     source = read_archive(game, SOUND_MAP)
     lookup = read_archive(game, DIALOGUE_LOOKUP)
-    config, info = installer()
+    config, info = installer(enhanced_pickups is not None)
     variants = {}
     for index, (name, _, stunts) in enumerate(PROFILES):
         if stunts:
@@ -164,6 +193,8 @@ def build(game):
             print(f"{name}: {len(restored)} restored voice references")
     for name, clip in INTRODUCTIONS.items():
         variants[f"Options/Pickups/{name}"] = restore_introduction(read_archive(game, name), lookup, clip)
+        if enhanced_pickups is not None:
+            variants[f"Options/EnhancedPickups/{name}"] = restore_enhanced_introduction(enhanced_pickups / name, lookup, clip)
 
     output = ROOT / "releases" / f"JC2-Cut-Content-Dialogue-{VERSION}.zip"
     if output.exists():
@@ -186,4 +217,6 @@ def build(game):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", required=True, type=Path, help="Just Cause 2 installation directory")
-    print(build(parser.parse_args().game))
+    parser.add_argument("--enhanced-pickups", type=Path, help="Enhanced Edition dropzone with the three geo pickup bundles")
+    args = parser.parse_args()
+    print(build(args.game, args.enhanced_pickups))
