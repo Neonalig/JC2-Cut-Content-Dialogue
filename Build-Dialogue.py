@@ -7,17 +7,21 @@ import re
 from struct import iter_unpack, pack, unpack
 import xml.etree.ElementTree as xml
 from zipfile import ZIP_DEFLATED, ZipFile
+import zlib
 
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.1.0-preview"
-DESCRIPTION = "Restore unused civilian reactions to vehicle stunts."
+VERSION = "0.2.0-preview"
+DESCRIPTION = "Restore unused civilian stunt reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
 ENTRIES = {
     SOUND_MAP: (0x460F4B8C, "17e0466b2b52d57f09350883d4d33f5899a86525f8787e01eac295c9b1eb843e"),
     DIALOGUE_LOOKUP: (0x1102795B, "ec2e2b25297455b2167aac3643fb2776a16cd9eddccc5101b39dba3d7ee0e58e"),
+    "geo.cbb.eez": (0x307A415F, "25255ee50e58c73100d7c11c25addea99b8d617d13156f3faaf8a90f4e0ba062"),
+    "geo.cdd.eez": (0xD387DBB2, "813b8d8a1689edacee57f7de775f071fdefb86def21471d0f8a4f151ca999504"),
+    "geo.csk.eez": (0x5729BDB9, "66086f29f01a97be0df84168f37d5ea98c670ec4d09616ac2363444cdff13e3a"),
 }
 STUNT_RECORD = re.compile(
     rb"\x03\x51\x41\x8e\x03(..)(RicoStunt(Roof|Boat)(\d+))"
@@ -25,6 +29,11 @@ STUNT_RECORD = re.compile(
     re.DOTALL,
 )
 LOOKUP_NAME = b"\x5e\x4f\xa7\xa6\x03"
+INTRODUCTIONS = {
+    "geo.cbb.eez": b"cbb_sloth_m_xx_06",
+    "geo.cdd.eez": b"cdd_sloth_m_xx_06",
+    "geo.csk.eez": b"csk_sloth_m_xx_06",
+}
 PROFILES = (
     ("Stock Reactions", "Use the stock civilian reactions.", ()),
     ("Roof Stunts", "Restore reactions to stunts on civilian car roofs.", (b"Roof",)),
@@ -53,6 +62,12 @@ def read_archive(game, name):
     return data
 
 
+def require_voice(lookup, name):
+    record = LOOKUP_NAME + pack("<H", len(name)) + name
+    if lookup.count(record) != 1:
+        raise ValueError(f"Expected a unique stock audio lookup for {name!r}")
+
+
 def replace_stunt_lines(original, lookup, stunts):
     restored = set()
     counts = {kind: 0 for kind in stunts}
@@ -66,9 +81,7 @@ def replace_stunt_lines(original, lookup, stunts):
             return match[0]
         prefix, _ = voice.rsplit(b"_", 1)
         new_voice = prefix + b"_" + str(61 + (slot - 7) % 9).encode("ascii")
-        record = LOOKUP_NAME + pack("<H", len(new_voice)) + new_voice
-        if lookup.count(record) != 1:
-            raise ValueError(f"Expected a unique stock audio lookup for {new_voice!r}")
+        require_voice(lookup, new_voice)
         counts[kind] += 1
         restored.add(new_voice)
         return match[0][:-len(voice) - 2] + pack("<H", len(new_voice)) + new_voice
@@ -78,6 +91,17 @@ def replace_stunt_lines(original, lookup, stunts):
     if counts != {kind: expected[kind] for kind in stunts}:
         raise ValueError(f"Unexpected number of restored reactions: {counts}")
     return result, restored
+
+
+def restore_introduction(original, lookup, clip):
+    require_voice(lookup, clip)
+    decoded = zlib.decompress(original)
+    # CDialogue1 stores the name in a null-terminated, padded PCBB string field.
+    stock = b"combat_rico_m_26\0\xdd"
+    replacement = clip + b"\0"
+    if len(stock) != len(replacement) or decoded.count(stock) != 1:
+        raise ValueError("Expected one stock pickup introduction and its padding")
+    return zlib.compress(decoded.replace(stock, replacement), 1)
 
 
 def installer():
@@ -103,6 +127,20 @@ def installer():
         descriptor = xml.SubElement(plugin, "typeDescriptor")
         xml.SubElement(descriptor, "type", name="Recommended" if index == 3 else "Optional")
 
+    group = xml.SubElement(groups, "group", name="Faction Pickups", type="SelectExactlyOne")
+    plugins = xml.SubElement(group, "plugins", order="Explicit")
+    introductions = xml.SubElement(plugins, "plugin", name="Pickup Introductions")
+    xml.SubElement(introductions, "description").text = "Play the original Sloth Demon introductions in the pickup dialogue slots."
+    xml.SubElement(introductions, "image", path=cover)
+    files = xml.SubElement(introductions, "files")
+    for name in INTRODUCTIONS:
+        xml.SubElement(files, "file", source=f"Options\\Pickups\\{name}", destination=f"dropzone\\{name}")
+    xml.SubElement(xml.SubElement(introductions, "typeDescriptor"), "type", name="Recommended")
+    stock = xml.SubElement(plugins, "plugin", name="Stock Pickups")
+    xml.SubElement(stock, "description").text = "Use the stock pickup dialogue."
+    xml.SubElement(stock, "image", path=cover)
+    xml.SubElement(xml.SubElement(stock, "typeDescriptor"), "type", name="Optional")
+
     info = xml.Element("fomod")
     for name, content in (("Name", TITLE), ("Author", "Neonalig"), ("Version", VERSION),
                           ("Description", DESCRIPTION)):
@@ -124,6 +162,8 @@ def build(game):
             data, restored = replace_stunt_lines(source, lookup, stunts)
             variants[f"Options/{index}/{SOUND_MAP}"] = data
             print(f"{name}: {len(restored)} restored voice references")
+    for name, clip in INTRODUCTIONS.items():
+        variants[f"Options/Pickups/{name}"] = restore_introduction(read_archive(game, name), lookup, clip)
 
     output = ROOT / "releases" / f"JC2-Cut-Content-Dialogue-{VERSION}.zip"
     if output.exists():
