@@ -28,7 +28,11 @@ lookup = builder["read_archive"](game, builder["DIALOGUE_LOOKUP"])
 records = reactions(original)
 with ZipFile(sys.argv[2]) as archive:
     assert archive.testzip() is None
+    assert archive.read("fomod/ModuleConfig.xml").startswith(b"<config ")
+    assert archive.read("fomod/info.xml").startswith(b"<fomod>")
     config = ElementTree.fromstring(archive.read("fomod/ModuleConfig.xml"))
+    assert config.get("{http://www.w3.org/2001/XMLSchema-instance}noNamespaceSchemaLocation") == (
+        "http://qconsulting.ca/fo3/ModConfig5.0.xsd")
     paths = {}
     for node in config.findall(".//pattern"):
         flags = {item.get("flag"): int(item.get("value")) for item in node.findall("dependencies/flagDependency")}

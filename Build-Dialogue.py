@@ -12,7 +12,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.4.1-preview"
+VERSION = "0.4.2-preview"
 DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -185,7 +185,11 @@ def selections():
 
 def installer(enhanced):
     cover = "fomod\\cover.png"
-    config = xml.Element("config")
+    # Vortex reads the script from a .NET string and assumes schema 1 without the version hint.
+    config = xml.Element("config", {
+        "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
+        "xsi:noNamespaceSchemaLocation": "http://qconsulting.ca/fo3/ModConfig5.0.xsd",
+    })
     xml.SubElement(config, "moduleName").text = TITLE
     xml.SubElement(config, "moduleImage", path=cover)
     required = xml.SubElement(config, "requiredInstallFiles")
@@ -250,7 +254,7 @@ def installer(enhanced):
     xml.SubElement(groups, "element").text = "Audio"
     for element in (config, info):
         xml.indent(element)
-    return tuple(xml.tostring(element, encoding="utf-8", xml_declaration=True) for element in (config, info))
+    return tuple(xml.tostring(element, encoding="utf-8", xml_declaration=False) for element in (config, info))
 
 
 def build(game, enhanced_pickups):
