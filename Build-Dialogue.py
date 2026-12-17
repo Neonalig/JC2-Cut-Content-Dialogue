@@ -1,6 +1,7 @@
 """Build the Cut Content Dialogue preview from an installed Steam game."""
 
 import argparse
+import runpy
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.4.2-preview"
+VERSION = "0.4.3-preview"
 DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -185,13 +186,7 @@ def selections():
 
 def installer(enhanced):
     cover = "fomod\\cover.png"
-    # Vortex reads the script from a .NET string and assumes schema 1 without the version hint.
-    config = xml.Element("config", {
-        "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-        "xsi:noNamespaceSchemaLocation": "http://qconsulting.ca/fo3/ModConfig5.0.xsd",
-    })
-    xml.SubElement(config, "moduleName").text = TITLE
-    xml.SubElement(config, "moduleImage", path=cover)
+    config = xml.Element("config")
     required = xml.SubElement(config, "requiredInstallFiles")
     xml.SubElement(required, "file", source="JC2CutContentDialogue-Install.md")
     steps = xml.SubElement(config, "installSteps", order="Explicit")
@@ -246,15 +241,9 @@ def installer(enhanced):
         xml.SubElement(xml.SubElement(pattern, "files"), "file",
                        source=f"Options\\{index}-{traffic}-{contact}\\{SOUND_MAP}", destination=f"dropzone\\{SOUND_MAP}")
 
-    info = xml.Element("fomod")
-    for name, content in (("Name", TITLE), ("Author", "Neonalig"), ("Version", VERSION),
-                          ("Description", DESCRIPTION)):
-        xml.SubElement(info, name).text = content
-    groups = xml.SubElement(info, "Groups")
-    xml.SubElement(groups, "element").text = "Audio"
-    for element in (config, info):
-        xml.indent(element)
-    return tuple(xml.tostring(element, encoding="utf-8", xml_declaration=False) for element in (config, info))
+    package = runpy.run_path(str(ROOT.parent / "Vortex Extension/tools/asset_fomod.py"))["package"]
+    return package(config, TITLE, "Neonalig", VERSION, DESCRIPTION, "Audio", cover,
+                   {"Stock Reactions", "Stock Lines", "Keep Current Pickups"})
 
 
 def build(game, enhanced_pickups):

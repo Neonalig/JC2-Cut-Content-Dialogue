@@ -6,7 +6,7 @@ The pickup options restore the Sloth Demon explanations for black boxes, drug dr
 
 [Installation and playtest](INSTALL.md) · [Cut dialogue reference](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2#More_civilian_dialogue)
 
-Build the preview from a Steam installation with Python 3.10 or later.
+Building requires Python 3.10+, Node.js and the sibling Vortex Extension repository.
 
 ```powershell
 python Build-Dialogue.py --game 'path/to/Just Cause 2'
