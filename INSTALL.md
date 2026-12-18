@@ -1,14 +1,6 @@
 # Cut Content Dialogue
 
-The installer preselects all restored reactions and the Enhanced Edition pickup option when included.
-
-1. In Vortex, select **Install From File** and choose the preview ZIP.
-2. Under **Civilian Reactions**, choose **Roof Stunts**, **Boat Stunts**, **Roof and Boat Stunts**, or **Stock Reactions**.
-3. Choose Stock Lines or Restored Lines separately for Traffic Reactions and Contact Reactions. The installer combines all reaction settings into one soundeventmap.bin. Let this mod win that file in Vortex.
-4. Under **Faction Pickups**, choose **Enhanced Edition Pickups** for the supported Enhanced Edition build, **Vanilla Pickups** for the base game, or **Keep Current Pickups**.
-5. Enable the mod and deploy. If Vortex reports a conflict with Enhanced Edition for `geo.cbb.eez`, `geo.cdd.eez`, or `geo.csk.eez`, give **Enhanced Edition Pickups** priority. This option keeps Enhanced Edition's pickup changes and replaces the first dialogue cue.
-
-The Enhanced Edition option targets the three pickup files from `JC2-Enhanced-Edition-Active-FOMOD`. For custom pickup overrides, select **Keep Current Pickups**.
+Requires Asset Composition 0.9.5 or later. Enable the ZIP in Vortex and deploy. In Mods > Cut Content Dialogue, choose stunt, traffic and contact reactions and faction introductions. Accept changes and restart JC2. The game creates overrides from its local archives. The supported Enhanced Edition pickups are composed automatically. Other loose overrides retain priority.
 
 ## Playtest
 

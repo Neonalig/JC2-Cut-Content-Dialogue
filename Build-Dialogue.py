@@ -1,4 +1,4 @@
-"""Build the Cut Content Dialogue preview from an installed Steam game."""
+"""Build Cut Content Dialogue deltas from an installed Steam game."""
 
 import argparse
 import runpy
@@ -13,7 +13,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.4.3-preview"
+VERSION = "0.5.5"
 DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -42,9 +42,9 @@ ENHANCED_PICKUPS = {
 }
 PROFILES = (
     ("Stock Reactions", "Use the stock civilian reactions.", ()),
-    ("Roof Stunts", "Restore reactions to stunts on civilian car roofs.", (b"Roof",)),
-    ("Boat Stunts", "Restore reactions to stunts on civilian boats.", (b"Boat",)),
-    ("Roof and Boat Stunts", "Restore reactions to roof and boat stunts.", (b"Roof", b"Boat")),
+    ("Roof Stunts", "Add unused civilian reactions while riding on car roofs.", (b"Roof",)),
+    ("Boat Stunts", "Add unused civilian reactions while riding on boats.", (b"Boat",)),
+    ("Roof and Boat Stunts", "Add both roof and boat stunt reactions to the stock voice pools.", (b"Roof", b"Boat")),
 )
 
 
@@ -156,18 +156,21 @@ def restore_introduction(original, lookup, clip):
     return zlib.compress(decoded.replace(stock, replacement), 1)
 
 
+def enhanced_introduction_edits(clip):
+    stock = b"combat_rico_m_26"
+    binary = b"\xff\xff\xff\xff\x03\0\0\0\x14\x02\0\0" + stock + b"\0\0"
+    markup = b'\t\t<value name="cue_name" type="string">' + stock + b"</value>\r\n"
+    return ((binary, binary[:-len(stock) - 2] + clip + b"\0"),
+            (markup, markup[1:].replace(stock, clip)))
+
+
 def restore_enhanced_introduction(path, lookup, clip):
     require_voice(lookup, clip)
     original = path.read_bytes()
     if sha256(original).hexdigest() != ENHANCED_PICKUPS[path.name]:
         raise ValueError(f"{path.name} differs from the supported Enhanced Edition copy")
 
-    stock = b"combat_rico_m_26"
-    binary = b"\xff\xff\xff\xff\x03\0\0\0\x14\x02\0\0" + stock + b"\0\0"
-    markup = b'\t\t<value name="cue_name" type="string">' + stock + b"</value>\r\n"
-    # Use the existing binary string padding and one XML indentation tab to keep SARC offsets fixed.
-    edits = ((binary, binary[:-len(stock) - 2] + clip + b"\0"),
-             (markup, markup[1:].replace(stock, clip)))
+    edits = enhanced_introduction_edits(clip)
     updated = original
     for before, after in edits:
         if len(before) != len(after) or updated.count(before) != 1:
@@ -246,44 +249,60 @@ def installer(enhanced):
                    {"Stock Reactions", "Stock Lines", "Keep Current Pickups"})
 
 
-def build(game, enhanced_pickups):
-    source = read_archive(game, SOUND_MAP)
-    lookup = read_archive(game, DIALOGUE_LOOKUP)
-    config, info = installer(enhanced_pickups is not None)
-    variants = {}
-    for index, traffic, contact in selections():
-        name, _, stunts = PROFILES[index]
-        data, restored = replace_stunt_lines(source, lookup, stunts)
-        groups = [group for group, enabled in zip(STREET, (traffic, contact)) if enabled]
-        data, count = street_lines(data, lookup, groups)
-        variants[f"Options/{index}-{traffic}-{contact}/{SOUND_MAP}"] = data
-        print(f"{name}: {len(restored)} stunt clips and {count} street reactions")
-    for name, clip in INTRODUCTIONS.items():
-        variants[f"Options/Pickups/{name}"] = restore_introduction(read_archive(game, name), lookup, clip)
-        if enhanced_pickups is not None:
-            variants[f"Options/EnhancedPickups/{name}"] = restore_enhanced_introduction(enhanced_pickups / name, lookup, clip)
+def build(game):
+    import tempfile
+    import subprocess
+    sys_path = ROOT.parent / "Vortex Extension/tools"
+    import sys
+    sys.path.insert(0, str(sys_path))
+    from stage_asset_deltas import patch, source, stage_manifest, stage_descriptor, compatible_loose
 
+    mod, stem = "jc2.cut-content-dialogue", "JC2CutContentDialogue"
     output = ROOT / "releases" / f"JC2-Cut-Content-Dialogue-{VERSION}.zip"
-    if output.exists():
-        raise ValueError(f"Preview already built: {output}")
-    stage = ROOT / "build"
-    stage.mkdir(exist_ok=True)
     output.parent.mkdir(exist_ok=True)
-    temporary = stage / output.name
-    with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("fomod/ModuleConfig.xml", config)
-        archive.writestr("fomod/info.xml", info)
-        archive.write(ROOT / "artwork/cover.png", "fomod/cover.png")
-        archive.write(ROOT / "INSTALL.md", "JC2CutContentDialogue-Install.md")
-        for name, data in variants.items():
-            archive.writestr(name, data)
-    temporary.replace(output)
+    (ROOT / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "build") as temporary:
+        stage = Path(temporary) / "stage"
+        folder = stage / "JC2AssetComposition/mods" / mod
+        folder.mkdir(parents=True)
+        stock = read_archive(game, SOUND_MAP)
+        lookup = read_archive(game, DIALOGUE_LOOKUP)
+        pickups = []
+        for name, clip in INTRODUCTIONS.items():
+            base = read_archive(game, name)
+            entries = patch(folder, name, [source(ENTRIES[name][0], True)],
+                            zlib.decompress(base), zlib.decompress(restore_introduction(base, lookup, clip)), True)
+            pickups += compatible_loose(entries, ENHANCED_PICKUPS[name], enhanced_introduction_edits(clip))
+        variants = {}
+        for index, traffic, contact in [(0, 0, 0), *selections()]:
+            _, _, stunts = PROFILES[index]
+            data, _ = replace_stunt_lines(stock, lookup, stunts)
+            data, _ = street_lines(data, lookup, [group for group, on in zip(STREET, (traffic, contact)) if on])
+            reactions = patch(folder, SOUND_MAP, [source(ENTRIES[SOUND_MAP][0])], stock, data)
+            for introduction in (0, 1):
+                variants[f"{contact}{introduction}{traffic}{index}"] = reactions + (pickups if introduction else [])
+        stage_manifest(stage, mod, variants, {"Contact": True, "Introductions": True, "Traffic": True},
+                       {"Stunts": [0, 1, 2, 3]}, {"Stunts": 3}, stem)
+        def toggles(stock, restored):
+            return [(0, "Disabled", stock), (1, "Enabled", restored)]
+        stage_descriptor(stage, mod, TITLE, stem, VERSION, "0.9.8", [
+            ("Stunts", "Stunt Reactions", "Choose which unused civilian stunt dialogue joins the original voice pools.", 3,
+             [(i, profile[0], profile[1]) for i, profile in enumerate(PROFILES)]),
+            ("Traffic", "Traffic Reactions", "Choose whether to restore civilian dialogue for traffic incidents.", 1, toggles("Keep the retail traffic lines.", "Restore 12 unused clips for thefts, near misses and collisions.")),
+            ("Contact", "Contact Reactions", "Choose how civilians react when pushed or grappled.", 1, toggles("Keep the retail contact lines.", "Restore 11 unused push and grapple reaction clips.")),
+            ("Introductions", "Faction Introductions", "Choose whether first-time faction item pickups include the restored explanation.", 1, toggles("Keep the original pickup dialogue.", "Play Sloth Demon explanations for black boxes, drug drops and ancestral skulls."))])
+        package = Path(temporary) / "package"
+        subprocess.run(["node", str(sys_path / "fomod.js"), "--assets", str(ROOT), str(stage), str(package),
+                        "JC2-Cut-Content-Dialogue", VERSION], check=True)
+        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+            for file in package.rglob("*"):
+                if file.is_file():
+                    archive.write(file, file.relative_to(package).as_posix())
     return output
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", required=True, type=Path, help="Just Cause 2 installation directory")
-    parser.add_argument("--enhanced-pickups", type=Path, help="Enhanced Edition dropzone with the three geo pickup bundles")
     args = parser.parse_args()
-    print(build(args.game, args.enhanced_pickups))
+    print(build(args.game))
