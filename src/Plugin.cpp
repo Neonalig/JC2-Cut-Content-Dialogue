@@ -23,7 +23,7 @@ constexpr DWORD kBase = 0x400000;
 // Heat spawner update call, made once per frame.
 constexpr DWORD kSpawnerUpdateCall = 0x738E3D;
 constexpr DWORD kPostEvent = 0x4E88B0, kEmptyText = 0xE1FE9C, kHeatState = 0x1191710;
-// Heat state: government heat float and phase.
+// Heat state: per-faction heat floats from government at 0x30, 8 bytes apart, and the government phase.
 constexpr DWORD kGovernmentHeat = 0x30, kPhase = 0x84;
 
 using SpawnerUpdate = void(__thiscall*)(void*, float);
@@ -34,11 +34,12 @@ SpawnerUpdate originalUpdate;
 jc2::logging::Live runtimeLog;
 fs::path settingsFile;
 jc2::LiveSettings liveSettings{"jc2.cut-content-dialogue"};
-bool military = true;
+bool military = true, factions = true;
 float baseRadius = 600.0f;
 
 // Game thread only.
 dispatch::BaseWatch bases;
+dispatch::FactionWatch factionWatch[dispatch::kFirstFaction + dispatch::kFactionCount];
 DWORD settingsTick;
 
 template<class T>
@@ -67,7 +68,28 @@ void ReadSettings()
 {
     const auto* ini = settingsFile.c_str();
     military = GetPrivateProfileIntW(L"General", L"Military", 1, ini) != 0;
+    factions = GetPrivateProfileIntW(L"General", L"Factions", 1, ini) != 0;
     runtimeLog.Enable(GetPrivateProfileIntW(L"General", L"Logging", 0, ini) != 0);
+}
+
+void Post(const char* event)
+{
+    reinterpret_cast<PostEvent>(At(kPostEvent))(event, reinterpret_cast<const char*>(At(kEmptyText)), 0);
+}
+
+void TickFactions(const BYTE* heat, DWORD now)
+{
+    for (int faction = dispatch::kFirstFaction; faction < dispatch::kFirstFaction + dispatch::kFactionCount; ++faction) {
+        const float level = Read<float>(heat, kGovernmentHeat + faction * dispatch::kFactionStride);
+        const auto report = factionWatch[faction].Update(level, now);
+        if (report == dispatch::FactionWatch::Report::None || !factions)
+            continue;
+        char event[48];
+        std::snprintf(event, sizeof(event), "faction.%s.%s", dispatch::kFactions[faction],
+            dispatch::FactionWatch::kReports[static_cast<int>(report)]);
+        Log("Faction %d heat %.2f. Posted %s.", faction, level, event);
+        Post(event);
+    }
 }
 
 void Tick()
@@ -81,6 +103,7 @@ void Tick()
     const auto* heat = Read<const BYTE*>(At(kHeatState), 0);
     if (!heat)
         return;
+    TickFactions(heat, now);
     const bool heated = dispatch::HeatActive(Read<DWORD>(heat, kPhase), Read<float>(heat, kGovernmentHeat));
     bool nearBase = false;
     float distance{};
@@ -95,7 +118,7 @@ void Tick()
         return;
     Log(report == Report::HeatStarted ? "Heat started %.0f m from %s. Posted %s." : "Entered %.0f m from %s with heat. Posted %s.",
         distance, base->name, JC2_BASE_EVENT);
-    reinterpret_cast<PostEvent>(At(kPostEvent))(JC2_BASE_EVENT, reinterpret_cast<const char*>(At(kEmptyText)), 0);
+    Post(JC2_BASE_EVENT);
 }
 
 bool CheckedTick()
@@ -113,7 +136,7 @@ void __fastcall Update(BYTE* spawner, void*, float elapsed)
     const jc2::HandlerScope handler("CutContentDialogue::Dispatch");
     originalUpdate(spawner, elapsed);
     if (!CheckedTick())
-        Log("Skipped a military base check after an access violation.");
+        Log("Skipped a dispatch check after an access violation.");
 }
 
 // Redirects a CALL rel32 and returns its previous target, so hooks from other mods stay in the chain.
@@ -148,7 +171,8 @@ void Load(const fs::path& game)
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
         reinterpret_cast<LPCWSTR>(&Update), &self);
     originalUpdate = reinterpret_cast<SpawnerUpdate>(Redirect(kSpawnerUpdateCall, reinterpret_cast<void*>(&Update)));
-    Log("Cut Content Dialogue " JC2_DIALOGUE_VERSION " active. Military=%d, base radius %.0f m.", military, baseRadius);
+    Log("Cut Content Dialogue " JC2_DIALOGUE_VERSION " active. Military=%d, Factions=%d, base radius %.0f m.", military, factions,
+        baseRadius);
 }
 
 }

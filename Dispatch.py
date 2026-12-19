@@ -43,6 +43,26 @@ NEW_EVENTS = (
     ("ply.heat.increased", 34, 2.0, 10.0, 60.0, 1.0, 0, [F + "20"]),
     (BASE_EVENT, 35, 1.5, 60.0, 240.0, 1.0, 1, MILITARY + [GRUNT + n for n in ("11", "25", "26", "27", "28", "29")]),
 )
+
+def elite(faction, numbers):
+    return [f"combat_{faction}elite1_m_xx_{n:02}" for n in numbers]
+
+
+# The plugin posts faction.<name>.<report> while that faction is hostile to Rico. Faction heat index N is the fN voice.
+FACTIONS = (("roaches", "f1"), ("ularboys", "f2"), ("reapers", "f3"))
+FACTION_REPORTS = ("combat", "search", "lost")
+# report: pre-delay, cooldown min, cooldown max, probability.
+FACTION_TIMING = {"combat": (0.5, 30.0, 120.0, 1.0), "search": (1.0, 30.0, 120.0, 0.8), "lost": (1.5, 60.0, 300.0, 1.0)}
+FACTION_LINES = {
+    "roaches": {"combat": elite("f1", range(7, 13)), "search": elite("f1", (4, 5, 6)), "lost": elite("f1", (1, 2, 3))},
+    "ularboys": {"combat": elite("f2", range(7, 13)), "search": elite("f2", (1, 2, 3)), "lost": elite("f2", (4, 5, 6))},
+    "reapers": {"combat": elite("f3", range(7, 13)), "search": elite("f3", (1, 2, 3)), "lost": elite("f3", (4, 5, 6))},
+}
+FACTION_EVENTS = tuple(
+    (f"faction.{name}.{report}", 36 + 3 * index + FACTION_REPORTS.index(report), *FACTION_TIMING[report], 1,
+     FACTION_LINES[name][report])
+    for index, (name, _) in enumerate(FACTIONS) for report in FACTION_REPORTS)
+
 STOCK_IDS = {"gsy.heatChange.noneCombat": 1, "heat.level.3": 2, "heat.helicopter.spawn": 3, "gsy.heatChange.undetectedCombat": 27}
 
 
@@ -189,29 +209,7 @@ def cue_of(node):
     return node.values[SOUND_CUE][1]
 
 
-def restore(stock, require_voice):
-    """Return rico_voiceover.bin with the restored dispatch lines."""
-    root, end = parse(stock)
-    if end != len(stock) or serialize(root) != stock:
-        raise ValueError("rico_voiceover.bin does not round-trip")
-    entries = events(root)
-    named = by_name(entries)
-    ids = {node.values[EVENT_ID][1] for node in entries.values()}
-    for name, ident in STOCK_IDS.items():
-        if named[name].values[EVENT_ID][1] != ident:
-            raise ValueError(f"Unexpected stock vocal event ID for {name}")
-    for name, lines in STOCK_ADDITIONS.items():
-        pool = named[name].children[VARIATIONS].children
-        template = next(iter(pool.values()))
-        for cue in lines:
-            require_voice(cue.encode())
-            key = hashlittle(cue.encode())
-            if key in pool:
-                raise ValueError(f"{cue} is already in {name}")
-            values = dict(template.values)
-            values[SOUND_CUE] = ("str", cue)
-            pool[key] = Node([(5, values)])
-        named[name].children[VARIATIONS].sections[0] = (4, dict(sorted(pool.items())))
+def repair_air_support(named, require_voice):
     pool = named["heat.helicopter.spawn"].children[VARIATIONS].children
     repaired = {}
     for key, node in pool.items():
@@ -225,7 +223,35 @@ def restore(stock, require_voice):
     if sum(cue_of(node) in AIR_SUPPORT.values() for node in repaired.values()) != len(AIR_SUPPORT):
         raise ValueError("Expected the four stock air support replies")
     named["heat.helicopter.spawn"].children[VARIATIONS].sections[0] = (4, dict(sorted(repaired.items())))
-    for name, ident, pre_delay, low, high, probability, flag, lines in NEW_EVENTS:
+
+
+def restore(stock, require_voice, dispatch):
+    """Return rico_voiceover.bin with the faction voices, and the restored dispatch lines when dispatch is set."""
+    root, end = parse(stock)
+    if end != len(stock) or serialize(root) != stock:
+        raise ValueError("rico_voiceover.bin does not round-trip")
+    entries = events(root)
+    named = by_name(entries)
+    ids = {node.values[EVENT_ID][1] for node in entries.values()}
+    for name, ident in STOCK_IDS.items():
+        if named[name].values[EVENT_ID][1] != ident:
+            raise ValueError(f"Unexpected stock vocal event ID for {name}")
+    additions = STOCK_ADDITIONS if dispatch else {}
+    for name, lines in additions.items():
+        pool = named[name].children[VARIATIONS].children
+        template = next(iter(pool.values()))
+        for cue in lines:
+            require_voice(cue.encode())
+            key = hashlittle(cue.encode())
+            if key in pool:
+                raise ValueError(f"{cue} is already in {name}")
+            values = dict(template.values)
+            values[SOUND_CUE] = ("str", cue)
+            pool[key] = Node([(5, values)])
+        named[name].children[VARIATIONS].sections[0] = (4, dict(sorted(pool.items())))
+    if dispatch:
+        repair_air_support(named, require_voice)
+    for name, ident, pre_delay, low, high, probability, flag, lines in (NEW_EVENTS if dispatch else ()) + FACTION_EVENTS:
         if name in named or ident in ids:
             raise ValueError(f"Vocal event {name} or ID {ident} already exists")
         for cue in lines:
@@ -236,10 +262,10 @@ def restore(stock, require_voice):
 
 
 def mapping(data):
-    """Return each dispatch event's cues in data, for the events this module touches."""
+    """Return each event's cues in data, for the events this module touches."""
     root, _ = parse(data)
     named = by_name(events(root))
-    names = [*STOCK_ADDITIONS, "heat.helicopter.spawn", *(event[0] for event in NEW_EVENTS)]
+    names = [*STOCK_ADDITIONS, *(event[0] for event in NEW_EVENTS + FACTION_EVENTS)]
     return {name: sorted(cue_of(line) for line in named[name].children[VARIATIONS].children.values())
             for name in names if name in named}
 
@@ -249,19 +275,24 @@ def check(condition, message):
         raise ValueError(f"Unexpected dispatch mapping: {message}")
 
 
-def verify(stock, restored):
+def verify(stock, restored, dispatch):
     """Check restored adds exactly the planned lines and leaves other events untouched."""
     before, after = mapping(stock), mapping(restored)
-    for name, lines in STOCK_ADDITIONS.items():
-        if name != "heat.helicopter.spawn":
-            check(after[name] == sorted(before[name] + lines), name)
-    heli = [AIR_SUPPORT.get(cue, cue) for cue in before["heat.helicopter.spawn"]]
-    check(after["heat.helicopter.spawn"] == sorted(heli + STOCK_ADDITIONS["heat.helicopter.spawn"]), "air support")
-    for name, _, _, _, _, _, _, lines in NEW_EVENTS:
+    planned = FACTION_EVENTS
+    touched = set()
+    if dispatch:
+        for name, lines in STOCK_ADDITIONS.items():
+            if name != "heat.helicopter.spawn":
+                check(after[name] == sorted(before[name] + lines), name)
+        heli = [AIR_SUPPORT.get(cue, cue) for cue in before["heat.helicopter.spawn"]]
+        check(after["heat.helicopter.spawn"] == sorted(heli + STOCK_ADDITIONS["heat.helicopter.spawn"]), "air support")
+        planned = NEW_EVENTS + FACTION_EVENTS
+        touched = set(STOCK_ADDITIONS)
+    for name, _, _, _, _, _, _, lines in planned:
         check(name not in before and after[name] == sorted(lines), name)
     root, _ = parse(stock)
     stock_events = {key: serialize(node) for key, node in events(root).items()}
     root, _ = parse(restored)
     changed = {node.values[EVENT_NAME][1] for key, node in events(root).items()
                if stock_events.get(key) != serialize(node)}
-    check(changed == {*STOCK_ADDITIONS, "heat.helicopter.spawn", *(event[0] for event in NEW_EVENTS)}, changed)
+    check(changed == touched | {event[0] for event in planned}, changed)

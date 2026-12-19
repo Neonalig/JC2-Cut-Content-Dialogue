@@ -12,9 +12,9 @@ Requires Asset Composition 0.9.8 or later and a Win32 ASI loader. Bug Fixes 0.4.
 
 ## Dispatch Radio
 
-Set Dispatch Radio and Military Bases to Enabled and restart. Rico's own quips share the vocal channel, and each event has a cooldown, so expect some triggers to stay silent. Repeat a step a few times before reporting it.
+Set Dispatch Radio, Military Bases and Faction Voices to Enabled and restart. Rico's own quips share the vocal channel, and each event has a cooldown, so expect some triggers to stay silent. Repeat a step a few times before reporting it.
 
-For diagnostics, set Diagnostic Logging to Enabled and enable Bug Fixes logging. `JC2CutContentDialogue.log` records each base alert as `Heat started ... Posted military.base.` or `Entered ... with heat. Posted military.base.` `JC2BugFixes.log` records each radio line as `Played radio line <cue>` or `Muted radio line <cue>`.
+For diagnostics, set Diagnostic Logging to Enabled and enable Bug Fixes logging. `JC2CutContentDialogue.log` records each base alert as `Heat started ... Posted military.base.` or `Entered ... with heat. Posted military.base.`, and each faction voice as `Faction N heat H. Posted faction.<name>.<report>.` `JC2BugFixes.log` records each radio line as `Played radio line <cue>` or `Muted radio line <cue>`.
 
 1. Start a fight in a town with no heat. Within a few fights, a male dispatcher should use a new report of violence, such as "This sector is under attack".
 2. Raise heat to level 2. Dispatch should say "Backup request granted" or a similar line.
@@ -26,6 +26,9 @@ For diagnostics, set Diagnostic Logging to Enabled and enable Bug Fixes logging.
 8. Cause chaos until the security popup appears and the heat bar gains a segment. Dispatch should announce Baby Panay's increased security, with or without heat.
 9. Start heat within 600 m of a military base, or enter one with heat. Military dispatch or a soldier should alert the base, such as "All units! Shoot on sight!" or "Stay in formation!". The log should show the base and distance.
 10. With no heat, wait near a police and rebel fight. With Bug Fixes installed, no dispatch line should play.
-11. Set Military Bases to Disabled and repeat step 9 without restarting. No base alert should play or appear in the log.
-12. Set Dispatch Radio to Disabled, restart and repeat steps 1 to 8. Only stock lines should play, and the dispatcher's helicopter replies should be silent again.
-13. Report the step, the words heard and both logs for any line that plays at the wrong time or never plays.
+11. Attack a Roaches, Ular Boys or Reapers patrol until they shoot back. An elite should shout an attack order such as "All roaches, attack!", "All Ulars attack!" or "All comrades, attack!" in that faction's voice, and the log should show `faction.<name>.combat` with the matching name. Break line of sight for a search line, then escape fully for a give-up line. Report it if the voice or logged name does not match the faction attacked.
+12. Watch a fight between two factions without joining in. No elite line should play and the log should show no faction events.
+13. Set Faction Voices to Disabled and repeat step 11 without restarting. No elite line should play.
+14. Set Military Bases to Disabled and repeat step 9 without restarting. No base alert should play or appear in the log.
+15. Set Dispatch Radio to Disabled, restart and repeat steps 1 to 8. Only stock lines should play, and the dispatcher's helicopter replies should be silent again.
+16. Report the step, the words heard and both logs for any line that plays at the wrong time or never plays.

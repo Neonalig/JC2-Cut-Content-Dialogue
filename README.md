@@ -2,7 +2,7 @@
 
 Restores unused civilian reactions to vehicle stunts. The mod adds the cut reactions to the stock roof and boat voice pools. Each reaction uses the original civilian voice and localization.
 
-The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `JC2CutContentDialogue.asi` raises the one event the game lacks, the military base alert.
+The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `JC2CutContentDialogue.asi` raises the events the game lacks: military base alerts and faction elite voices.
 
 The pickup options restore the Sloth Demon explanations for black boxes, drug drops, and ancestral skulls. Each clip uses the first dialogue slot in the corresponding pickup script. Pickup changes support the stock game and the verified Enhanced Edition pickup bundles. Other loose overrides retain priority.
 
@@ -22,7 +22,7 @@ Traffic Reactions restores 12 unused clips for vehicle thefts, near misses and c
 
 ## Dispatch Radio
 
-Dispatch Radio applies after a restart. Military Bases and Diagnostic Logging apply at once.
+Dispatch Radio applies after a restart. Military Bases, Faction Voices and Diagnostic Logging apply at once.
 
 | Event | Lines | Cooldown | Probability |
 | --- | --- | --- | --- |
@@ -46,4 +46,14 @@ The military base alert needs the plugin and Military Bases. It uses the Cut Con
 
 Heat level events also fire for faction heat. Install Bug Fixes to keep dispatch silent outside government heat. Bug Fixes lets the security order play at any time.
 
-The 36 faction elite lines, `combat_f1elite1` to `f3elite1_m_xx_01` to `12`, stay unused. Heat events do not say which faction is hostile, so the Roaches, Ular Boys and Reapers lines cannot be told apart.
+## Faction Voices
+
+The plugin follows each guerrilla faction's heat on Rico and posts a faction event as it changes. Faction heat only rises when that faction turns on Rico, so fights between factions stay silent. Bug Fixes does not mute these lines.
+
+| Event | Roaches, `f1elite1` | Ular Boys, `f2elite1` | Reapers, `f3elite1` | Cooldown | Probability |
+| --- | --- | --- | --- | --- | --- |
+| Faction heat rises from zero, or rises again after a search | `07` to `12`, attack | `07` to `12`, attack | `07` to `12`, attack | 30 to 120 s | 1 |
+| Faction heat falls for 4 s, the faction lost sight of Rico | `04` to `06`, find him | `01` to `03`, find him | `01` to `03`, search the area | 30 to 120 s | 0.8 |
+| Faction heat returns to zero | `01` to `03`, give up | `04` to `06`, give up | `04` to `06`, give up | 60 to 300 s | 1 |
+
+Faction heat index 1 speaks the Roaches lines, 2 the Ular Boys and 3 the Reapers, the order of the game's `msy.fN.popular` events and the voice file names.
