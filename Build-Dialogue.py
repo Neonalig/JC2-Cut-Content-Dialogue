@@ -10,11 +10,13 @@ import xml.etree.ElementTree as xml
 from zipfile import ZIP_DEFLATED, ZipFile
 import zlib
 
+import Dispatch
+
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.5.5"
-DESCRIPTION = "Restore unused civilian stunt and street reactions and faction pickup introductions."
+VERSION = "0.6.0"
+DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
 ENTRIES = {
@@ -23,6 +25,7 @@ ENTRIES = {
     "geo.cbb.eez": (0x307A415F, "25255ee50e58c73100d7c11c25addea99b8d617d13156f3faaf8a90f4e0ba062"),
     "geo.cdd.eez": (0xD387DBB2, "813b8d8a1689edacee57f7de775f071fdefb86def21471d0f8a4f151ca999504"),
     "geo.csk.eez": (0x5729BDB9, "66086f29f01a97be0df84168f37d5ea98c670ec4d09616ac2363444cdff13e3a"),
+    Dispatch.VOICEOVER: Dispatch.VOICEOVER_ENTRY,
 }
 STUNT_RECORD = re.compile(
     rb"\x03\x51\x41\x8e\x03(..)(RicoStunt(Roof|Boat)(\d+))"
@@ -249,7 +252,26 @@ def installer(enhanced):
                    {"Stock Reactions", "Stock Lines", "Keep Current Pickups"})
 
 
+def build_plugin(game, stage, table):
+    """Build, test and stage the dispatch ASI with CMake."""
+    import subprocess
+    binary = ROOT / "build/vortex-release"
+    generated = binary / "generated"
+    generated.mkdir(parents=True, exist_ok=True)
+    (generated / "DispatchTable.inc").write_text(table, encoding="ascii", newline="\n")
+    subprocess.run(["cmake", "-S", str(ROOT), "-B", str(binary), "-A", "Win32", "-DCMAKE_CONFIGURATION_TYPES=Release",
+                    "-DBUILD_TESTING=ON", f"-DJC2_DIALOGUE_VERSION={VERSION}", f"-DJC2_DISPATCH_TABLE_DIR={generated}"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["cmake", "--build", str(binary), "--config", "Release", "--", "/m:1", "/nr:false"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["ctest", "--test-dir", str(binary), "-C", "Release", "--output-on-failure"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["cmake", "--install", str(binary), "--config", "Release", "--prefix", str(stage)],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def build(game):
+    import json
     import tempfile
     import subprocess
     sys_path = ROOT.parent / "Vortex Extension/tools"
@@ -267,6 +289,12 @@ def build(game):
         folder.mkdir(parents=True)
         stock = read_archive(game, SOUND_MAP)
         lookup = read_archive(game, DIALOGUE_LOOKUP)
+        voiceover = read_archive(game, Dispatch.VOICEOVER)
+        dispatch = {}
+        for escalation in (0, 1):
+            restored = Dispatch.restore(voiceover, lambda cue: require_voice(lookup, cue), escalation)
+            dispatch[escalation] = patch(folder, Dispatch.VOICEOVER, [source(ENTRIES[Dispatch.VOICEOVER][0])],
+                                         voiceover, restored)
         pickups = []
         for name, clip in INTRODUCTIONS.items():
             base = read_archive(game, name)
@@ -280,8 +308,11 @@ def build(game):
             data, _ = street_lines(data, lookup, [group for group, on in zip(STREET, (traffic, contact)) if on])
             reactions = patch(folder, SOUND_MAP, [source(ENTRIES[SOUND_MAP][0])], stock, data)
             for introduction in (0, 1):
-                variants[f"{contact}{introduction}{traffic}{index}"] = reactions + (pickups if introduction else [])
-        stage_manifest(stage, mod, variants, {"Contact": True, "Introductions": True, "Traffic": True},
+                for escalation in (0, 1):
+                    variants[f"{contact}{escalation}{introduction}{traffic}{index}"] = (
+                        reactions + (pickups if introduction else []) + dispatch[escalation])
+        stage_manifest(stage, mod, variants,
+                       {"Contact": True, "Escalation": True, "Introductions": True, "Traffic": True},
                        {"Stunts": [0, 1, 2, 3]}, {"Stunts": 3}, stem)
         def toggles(stock, restored):
             return [(0, "Disabled", stock), (1, "Enabled", restored)]
@@ -290,7 +321,16 @@ def build(game):
              [(i, profile[0], profile[1]) for i, profile in enumerate(PROFILES)]),
             ("Traffic", "Traffic Reactions", "Choose whether to restore civilian dialogue for traffic incidents.", 1, toggles("Keep the retail traffic lines.", "Restore 12 unused clips for thefts, near misses and collisions.")),
             ("Contact", "Contact Reactions", "Choose how civilians react when pushed or grappled.", 1, toggles("Keep the retail contact lines.", "Restore 11 unused push and grapple reaction clips.")),
-            ("Introductions", "Faction Introductions", "Choose whether first-time faction item pickups include the restored explanation.", 1, toggles("Keep the original pickup dialogue.", "Play Sloth Demon explanations for black boxes, drug drops and ancestral skulls."))])
+            ("Introductions", "Faction Introductions", "Choose whether first-time faction item pickups include the restored explanation.", 1, toggles("Keep the original pickup dialogue.", "Play Sloth Demon explanations for black boxes, drug drops and ancestral skulls.")),
+            ("Announcements", "Dispatch Announcements", "Choose whether dispatch announces increased security when chaos raises the max heat level.", 1, toggles("Keep the announcement unused.", "Play the Baby Panay security order once per max heat increase, with or without heat."), {"apply": "immediate", "group": "Dispatch Radio"}),
+            ("Escalation", "Dispatch Escalation", "Choose whether government dispatch reports sightings, escalation, lost contact, called-off searches and air support.", 1, toggles("Keep the retail dispatch lines.", "Restore 20 unused dispatch lines. They play only during heat; call-offs play as heat ends."), {"group": "Dispatch Radio"}),
+            ("Military", "Military Dispatch", "Choose whether military dispatch takes over near military bases and from heat level 4.", 1, toggles("Keep military dispatch unused.", "Restore 3 military dispatch lines for pursuits and lost contact during heat."), {"apply": "immediate", "group": "Dispatch Radio"}),
+            ("Logging", "Diagnostic Logging", "Record dispatch triggers and each restored line in JC2CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record dispatch diagnostics."), {"apply": "immediate", "group": "Diagnostics"})])
+        descriptor_path = stage / "JC2AssetComposition/mods" / (mod + ".jc2settings.json")
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+        descriptor["asi"] = stem + ".asi"
+        descriptor_path.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
+        build_plugin(game, stage, Dispatch.native_table(voiceover))
         package = Path(temporary) / "package"
         subprocess.run(["node", str(sys_path / "fomod.js"), "--assets", str(ROOT), str(stage), str(package),
                         "JC2-Cut-Content-Dialogue", VERSION], check=True)
