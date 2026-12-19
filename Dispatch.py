@@ -15,17 +15,22 @@ ROOT, EVENTS = 0xD960242C, 0x71AA1827
 F = "combat_govdispatch_f_xx_"
 M = "combat_govdispatch_m_xx_"
 MIL = "combat_mildispatch_m_xx_"
+GRUNT = "combat_govgrunt1_m_xx_"
 
 # Lines added to stock event pools.
 STOCK_ADDITIONS = {
     "gsy.heatChange.noneCombat": [M + n for n in ("32", "34", "35", "36")],
     "gsy.heatChange.undetectedCombat": [F + "22", F + "23"],
+    "heat.level.3": [GRUNT + n for n in ("17", "19", "24")],
+    "heat.helicopter.spawn": [GRUNT + "23"],
 }
 # The stock air support pool names dispatch replies that have no audio or subtitles.
 AIR_SUPPORT = {M + n: F + n for n in ("16", "17", "18", "19")}
 
 ESCALATION = [F + "21", F + "24", M + "33", M + "37"]
 MILITARY = [MIL + "02", MIL + "03"]
+# The plugin posts BASE_EVENT when heat starts near a military base or Rico enters one with heat.
+BASE_EVENT = "military.base"
 # Events the game posts that the stock voiceover leaves silent.
 # event, id, pre-delay, cooldown min, cooldown max, probability, flag 0x10, lines.
 NEW_EVENTS = (
@@ -35,9 +40,10 @@ NEW_EVENTS = (
     ("heat.level.2", 31, 1.5, 30.0, 120.0, 1.0, 1, ESCALATION),
     ("heat.level.4", 32, 1.5, 30.0, 120.0, 1.0, 1, MILITARY + ESCALATION),
     ("heat.level.5", 33, 1.5, 30.0, 120.0, 1.0, 1, MILITARY + ESCALATION),
-    ("gsy.completion.increased", 34, 3.0, 600.0, 1800.0, 0.5, 0, [F + "20"]),
+    ("ply.heat.increased", 34, 2.0, 10.0, 60.0, 1.0, 0, [F + "20"]),
+    (BASE_EVENT, 35, 1.5, 60.0, 240.0, 1.0, 1, MILITARY + [GRUNT + n for n in ("11", "25", "26", "27", "28", "29")]),
 )
-STOCK_IDS = {"gsy.heatChange.noneCombat": 1, "heat.helicopter.spawn": 3, "gsy.heatChange.undetectedCombat": 27}
+STOCK_IDS = {"gsy.heatChange.noneCombat": 1, "heat.level.3": 2, "heat.helicopter.spawn": 3, "gsy.heatChange.undetectedCombat": 27}
 
 
 def hashlittle(data, initval=0):
@@ -247,9 +253,10 @@ def verify(stock, restored):
     """Check restored adds exactly the planned lines and leaves other events untouched."""
     before, after = mapping(stock), mapping(restored)
     for name, lines in STOCK_ADDITIONS.items():
-        check(after[name] == sorted(before[name] + lines), name)
-    heli = sorted(AIR_SUPPORT.get(cue, cue) for cue in before["heat.helicopter.spawn"])
-    check(after["heat.helicopter.spawn"] == heli, "heat.helicopter.spawn")
+        if name != "heat.helicopter.spawn":
+            check(after[name] == sorted(before[name] + lines), name)
+    heli = [AIR_SUPPORT.get(cue, cue) for cue in before["heat.helicopter.spawn"]]
+    check(after["heat.helicopter.spawn"] == sorted(heli + STOCK_ADDITIONS["heat.helicopter.spawn"]), "air support")
     for name, _, _, _, _, _, _, lines in NEW_EVENTS:
         check(name not in before and after[name] == sorted(lines), name)
     root, _ = parse(stock)

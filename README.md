@@ -2,19 +2,19 @@
 
 Restores unused civilian reactions to vehicle stunts. The mod adds the cut reactions to the stock roof and boat voice pools. Each reaction uses the original civilian voice and localization.
 
-The dispatch options restore 24 unused government and military radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. No plugin is needed.
+The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `JC2CutContentDialogue.asi` raises the one event the game lacks, the military base alert.
 
 The pickup options restore the Sloth Demon explanations for black boxes, drug drops, and ancestral skulls. Each clip uses the first dialogue slot in the corresponding pickup script. Pickup changes support the stock game and the verified Enhanced Edition pickup bundles. Other loose overrides retain priority.
 
 [Installation and playtest](INSTALL.md) · [Cut dialogue reference](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2#More_civilian_dialogue)
 
-Building requires Python 3.10+, Node.js and the sibling Vortex Extension repository.
+Building requires Python 3.10+, Node.js, CMake, MSVC for Win32 and the sibling Vortex Extension, Asset Composition and Cut Content World repositories.
 
 ```powershell
 python Build-Dialogue.py --game 'path/to/Just Cause 2'
 ```
 
-The builder reads `soundeventmap.bin`, `rico_voiceover.bin` and the three stock pickup templates. It verifies every restored clip name against `dialog_mission_specific_lookup.bin`. The package uses the installed game voice banks.
+The builder reads `soundeventmap.bin`, `rico_voiceover.bin` and the three stock pickup templates, then builds and tests the ASI. It verifies every restored clip name against `dialog_mission_specific_lookup.bin`. The package uses the installed game voice banks.
 
 The package contains deltas and in-game settings. Enable the settings from Mods > Cut Content Dialogue and restart JC2.
 
@@ -22,22 +22,28 @@ Traffic Reactions restores 12 unused clips for vehicle thefts, near misses and c
 
 ## Dispatch Radio
 
-Dispatch Radio is one setting and applies after a restart.
+Dispatch Radio applies after a restart. Military Bases and Diagnostic Logging apply at once.
 
 | Event | Lines | Cooldown | Probability |
 | --- | --- | --- | --- |
 | Heat goes straight to combat | Stock pool plus `govdispatch_m_xx_32`, `34` to `36`, reports of violence | Stock | Stock |
 | Undetected Rico is spotted | Stock pool plus `govdispatch_f_xx_22`, `23`, hostile spotted | Stock | Stock |
-| Helicopter spawns | `govdispatch_f_xx_16` to `19`, air support inbound, replacing the missing `m_xx` names | Stock | Stock |
+| Heat rises to level 3 | Stock pool plus `govgrunt1_m_xx_17`, `19`, `24`, soldiers call for reinforcements | Stock | Stock |
+| Helicopter spawns | `govdispatch_f_xx_16` to `19`, air support inbound, replacing the missing `m_xx` names, plus `govgrunt1_m_xx_23`, backup ETA | Stock | Stock |
 | Search turns into combat | `govdispatch_f_xx_02`, `04`, `22`, `23` | 30 to 120 s | 0.8 |
 | Combat turns into search | `govdispatch_f_xx_07` to `09`, target lost, `mildispatch_m_xx_01`, target escaped | 30 to 120 s | 0.75 |
 | Search ends | `govdispatch_f_xx_10` to `12`, search called off | 60 to 300 s | 0.8 |
 | Heat rises to level 2 | `govdispatch_f_xx_21`, `24`, `m_xx_33`, `37`, backup granted | 30 to 120 s | 1 |
 | Heat rises to level 4 or 5 | `mildispatch_m_xx_02`, `03`, pursue the target, plus the level 2 lines | 30 to 120 s | 1 |
-| Completion rises | `govdispatch_f_xx_20`, Baby Panay orders increased security | 600 to 1800 s | 0.5 |
+| Security increases | `govdispatch_f_xx_20`, Baby Panay orders increased security | 10 to 60 s | 1 |
+| Heat starts within the base radius, or Rico enters a base with heat | `mildispatch_m_xx_02`, `03`, plus `govgrunt1_m_xx_11`, `25` to `29`, base alerts | 60 to 240 s | 1 |
 
 An event cannot play again until its minimum cooldown passes and always can after its maximum. Probability applies in between. The game also spaces all of Rico's vocal events 10 to 30 seconds apart, so a trigger during that gap stays silent.
 
+The security increase is the game's `ply.heat.increased` event. It fires when chaos crosses the next threshold, alongside the security popup and the extra heat bar segment.
+
+The military base alert needs the plugin and Military Bases. It uses the Cut Content World base list and its Base Response Radius, 600 m by default, and waits 2 minutes between base entries.
+
 Heat level events also fire for faction heat. Install Bug Fixes to keep dispatch silent outside government heat. Bug Fixes lets the security order play at any time.
 
-The game sets the max heat level from chaos only when a save loads, so no event marks its rise. The security order answers completion gains instead.
+The 36 faction elite lines, `combat_f1elite1` to `f3elite1_m_xx_01` to `12`, stay unused. Heat events do not say which faction is hostile, so the Roaches, Ular Boys and Reapers lines cannot be told apart.

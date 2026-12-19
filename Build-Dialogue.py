@@ -15,7 +15,7 @@ import Dispatch
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -252,7 +252,23 @@ def installer(enhanced):
                    {"Stock Reactions", "Stock Lines", "Keep Current Pickups"})
 
 
+def build_plugin(stage):
+    """Build, test and stage the military base ASI with CMake."""
+    import subprocess
+    binary = ROOT / "build/vortex-release"
+    subprocess.run(["cmake", "-S", str(ROOT), "-B", str(binary), "-A", "Win32", "-DCMAKE_CONFIGURATION_TYPES=Release",
+                    "-DBUILD_TESTING=ON", f"-DJC2_DIALOGUE_VERSION={VERSION}", f"-DJC2_BASE_EVENT={Dispatch.BASE_EVENT}"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["cmake", "--build", str(binary), "--config", "Release", "--", "/m:1", "/nr:false"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["ctest", "--test-dir", str(binary), "-C", "Release", "--output-on-failure"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["cmake", "--install", str(binary), "--config", "Release", "--prefix", str(stage)],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def build(game):
+    import json
     import tempfile
     import subprocess
     sys_path = ROOT.parent / "Vortex Extension/tools"
@@ -302,7 +318,14 @@ def build(game):
             ("Traffic", "Traffic Reactions", "Choose whether to restore civilian dialogue for traffic incidents.", 1, toggles("Keep the retail traffic lines.", "Restore 12 unused clips for thefts, near misses and collisions.")),
             ("Contact", "Contact Reactions", "Choose how civilians react when pushed or grappled.", 1, toggles("Keep the retail contact lines.", "Restore 11 unused push and grapple reaction clips.")),
             ("Introductions", "Faction Introductions", "Choose whether first-time faction item pickups include the restored explanation.", 1, toggles("Keep the original pickup dialogue.", "Play Sloth Demon explanations for black boxes, drug drops and ancestral skulls.")),
-            ("Escalation", "Dispatch Radio", "Choose whether government and military dispatch use their unused radio lines.", 1, toggles("Keep the retail dispatch lines.", "Restore 24 unused dispatch lines for sightings, escalation, lost contact, called-off searches, air support and security orders."))])
+            ("Escalation", "Dispatch Radio", "Choose whether government dispatch, military dispatch and soldiers use their unused radio lines.", 1, toggles("Keep the retail radio lines.", "Restore 34 unused radio lines for sightings, escalation, lost contact, called-off searches, air support, security increases and base alerts."), {"group": "Dispatch Radio"}),
+            ("Military", "Military Bases", "Choose whether bases radio an alert when heat starts near them or Rico enters one with heat.", 1, toggles("Keep bases silent.", "Play military dispatch and base soldier alerts. Needs Dispatch Radio."), {"apply": "immediate", "group": "Dispatch Radio"}),
+            ("Logging", "Diagnostic Logging", "Record military base alerts in JC2CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record base alerts."), {"apply": "immediate", "group": "Diagnostics"})])
+        descriptor_path = stage / "JC2AssetComposition/mods" / (mod + ".jc2settings.json")
+        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+        descriptor["asi"] = stem + ".asi"
+        descriptor_path.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
+        build_plugin(stage)
         package = Path(temporary) / "package"
         subprocess.run(["node", str(sys_path / "fomod.js"), "--assets", str(ROOT), str(stage), str(package),
                         "JC2-Cut-Content-Dialogue", VERSION], check=True)
