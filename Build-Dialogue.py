@@ -299,8 +299,7 @@ def build(game):
         descriptor_path.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
         build_plugin(stage)
         package = Path(temporary) / "package"
-        subprocess.run(["node", str(sys_path / "fomod.js"), "--assets", str(ROOT), str(stage), str(package),
-                        "JC2-Cut-Content-Dialogue", VERSION], check=True)
+        subprocess.run(["node", str(sys_path / "fomod.js"), str(ROOT), str(stage), str(package), VERSION], check=True)
         with ZipFile(output, "w", ZIP_DEFLATED) as archive:
             for file in package.rglob("*"):
                 if file.is_file():
