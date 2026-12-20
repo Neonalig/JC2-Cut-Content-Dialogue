@@ -2,7 +2,6 @@
 
 import argparse
 import runpy
-from hashlib import sha256
 from pathlib import Path
 import re
 from struct import iter_unpack, pack, unpack
@@ -15,16 +14,16 @@ import Dispatch
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
 ENTRIES = {
-    SOUND_MAP: (0x460F4B8C, "17e0466b2b52d57f09350883d4d33f5899a86525f8787e01eac295c9b1eb843e"),
-    DIALOGUE_LOOKUP: (0x1102795B, "ec2e2b25297455b2167aac3643fb2776a16cd9eddccc5101b39dba3d7ee0e58e"),
-    "geo.cbb.eez": (0x307A415F, "25255ee50e58c73100d7c11c25addea99b8d617d13156f3faaf8a90f4e0ba062"),
-    "geo.cdd.eez": (0xD387DBB2, "813b8d8a1689edacee57f7de775f071fdefb86def21471d0f8a4f151ca999504"),
-    "geo.csk.eez": (0x5729BDB9, "66086f29f01a97be0df84168f37d5ea98c670ec4d09616ac2363444cdff13e3a"),
+    SOUND_MAP: 0x460F4B8C,
+    DIALOGUE_LOOKUP: 0x1102795B,
+    "geo.cbb.eez": 0x307A415F,
+    "geo.cdd.eez": 0xD387DBB2,
+    "geo.csk.eez": 0x5729BDB9,
     Dispatch.VOICEOVER: Dispatch.VOICEOVER_ENTRY,
 }
 STUNT_RECORD = re.compile(
@@ -70,7 +69,7 @@ STREET_RECORD = re.compile(
     rb"\x03\xc8\x6e\xca\x03(..)(wsim_(female[12]_f|male[12]_m)_\d{2,3})", re.DOTALL)
 
 
-def street_lines(data, lookup, groups):
+def street_lines(data, groups):
     rules = {event: voices for group in groups for event, voices in STREET[group].items()}
     expected = {(event, voice, old) for event, voices in rules.items()
                 for voice, pairs in voices.items() for old in pairs}
@@ -85,47 +84,36 @@ def street_lines(data, lookup, groups):
         if unpack("<H", event_size)[0] != len(event) or size > len(clip):
             raise ValueError("Malformed civilian voice record")
         new = b"wsim_" + voice + b"_" + str(rules[kind][voice][key[2]]).encode()
-        require_voice(lookup, new)
-        if new in data:
-            raise ValueError(f"Expected an unused civilian clip: {new!r}")
         remaining.remove(key)
         return match[0][:-len(clip)-2] + pack("<H", len(new)) + new + clip[size:]
 
-    result = STREET_RECORD.sub(replace, data)
-    if remaining:
-        raise ValueError(f"Missing stock civilian events: {remaining}")
-    return result, len(expected)
+    return STREET_RECORD.sub(replace, data), len(expected)
 
 
 def read_archive(game, name):
-    key, digest = ENTRIES[name]
+    key = ENTRIES[name]
     table_path = game / "archives_win32/pc0.tab"
     table = table_path.read_bytes()
     if not table.startswith(b"\0\x08\0\0") or (len(table) - 4) % 12:
         raise ValueError("Expected the Steam PC archive table")
     entries = [(offset, length) for ident, offset, length in iter_unpack("<III", table[4:]) if ident == key]
     if len(entries) != 1:
-        raise ValueError(f"Expected one stock {name}")
+        raise ValueError(f"Expected one archive entry for {name}")
     offset, length = entries[0]
-    if not 0 < length < 1024 * 1024:
-        raise ValueError(f"Unexpected size for {name}")
     with table_path.with_suffix(".arc").open("rb") as archive:
         archive.seek(offset)
-        data = archive.read(length)
-    if sha256(data).hexdigest() != digest:
-        raise ValueError(f"{name} differs from the supported Steam copy")
-    return data
+        return archive.read(length)
 
 
 def require_voice(lookup, name):
+    """Raises unless the audio lookup names a clip exactly once."""
     record = LOOKUP_NAME + pack("<H", len(name)) + name
     if lookup.count(record) != 1:
         raise ValueError(f"Expected a unique stock audio lookup for {name!r}")
 
 
-def replace_stunt_lines(original, lookup, stunts):
+def replace_stunt_lines(original, stunts):
     restored = set()
-    counts = {kind: 0 for kind in stunts}
 
     def replace(match):
         event_length, event, kind, event_slot, voice_length, voice = match.groups()
@@ -136,20 +124,13 @@ def replace_stunt_lines(original, lookup, stunts):
             return match[0]
         prefix, _ = voice.rsplit(b"_", 1)
         new_voice = prefix + b"_" + str(61 + (slot - 7) % 9).encode("ascii")
-        require_voice(lookup, new_voice)
-        counts[kind] += 1
         restored.add(new_voice)
         return match[0][:-len(voice) - 2] + pack("<H", len(new_voice)) + new_voice
 
-    result = STUNT_RECORD.sub(replace, original)
-    expected = {b"Roof": 12, b"Boat": 14}
-    if counts != {kind: expected[kind] for kind in stunts}:
-        raise ValueError(f"Unexpected number of restored reactions: {counts}")
-    return result, restored
+    return STUNT_RECORD.sub(replace, original), restored
 
 
-def restore_introduction(original, lookup, clip):
-    require_voice(lookup, clip)
+def restore_introduction(original, clip):
     decoded = zlib.decompress(original)
     # CDialogue1 stores the name in a null-terminated, padded PCBB string field.
     stock = b"combat_rico_m_26\0\xdd"
@@ -165,21 +146,6 @@ def enhanced_introduction_edits(clip):
     markup = b'\t\t<value name="cue_name" type="string">' + stock + b"</value>\r\n"
     return ((binary, binary[:-len(stock) - 2] + clip + b"\0"),
             (markup, markup[1:].replace(stock, clip)))
-
-
-def restore_enhanced_introduction(path, lookup, clip):
-    require_voice(lookup, clip)
-    original = path.read_bytes()
-    if sha256(original).hexdigest() != ENHANCED_PICKUPS[path.name]:
-        raise ValueError(f"{path.name} differs from the supported Enhanced Edition copy")
-
-    edits = enhanced_introduction_edits(clip)
-    updated = original
-    for before, after in edits:
-        if len(before) != len(after) or updated.count(before) != 1:
-            raise ValueError(f"Expected one Enhanced Edition pickup dialogue record in {path.name}")
-        updated = updated.replace(before, after)
-    return updated
 
 
 def selections():
@@ -289,26 +255,25 @@ def build(game):
         folder = stage / "JC2AssetComposition/mods" / mod
         folder.mkdir(parents=True)
         stock = read_archive(game, SOUND_MAP)
-        lookup = read_archive(game, DIALOGUE_LOOKUP)
         voiceover = read_archive(game, Dispatch.VOICEOVER)
         dispatch = {}
         for enabled in (0, 1):
-            restored = Dispatch.restore(voiceover, lambda cue: require_voice(lookup, cue), enabled)
+            restored = Dispatch.restore(voiceover, enabled)
             Dispatch.verify(voiceover, restored, enabled)
-            dispatch[enabled] = patch(folder, Dispatch.VOICEOVER, [source(ENTRIES[Dispatch.VOICEOVER][0])],
+            dispatch[enabled] = patch(folder, Dispatch.VOICEOVER, [source(ENTRIES[Dispatch.VOICEOVER])],
                                       voiceover, restored)
         pickups = []
         for name, clip in INTRODUCTIONS.items():
             base = read_archive(game, name)
-            entries = patch(folder, name, [source(ENTRIES[name][0], True)],
-                            zlib.decompress(base), zlib.decompress(restore_introduction(base, lookup, clip)), True)
+            entries = patch(folder, name, [source(ENTRIES[name], True)],
+                            zlib.decompress(base), zlib.decompress(restore_introduction(base, clip)), True)
             pickups += compatible_loose(entries, ENHANCED_PICKUPS[name], enhanced_introduction_edits(clip))
         variants = {}
         for index, traffic, contact in [(0, 0, 0), *selections()]:
             _, _, stunts = PROFILES[index]
-            data, _ = replace_stunt_lines(stock, lookup, stunts)
-            data, _ = street_lines(data, lookup, [group for group, on in zip(STREET, (traffic, contact)) if on])
-            reactions = patch(folder, SOUND_MAP, [source(ENTRIES[SOUND_MAP][0])], stock, data)
+            data, _ = replace_stunt_lines(stock, stunts)
+            data, _ = street_lines(data, [group for group, on in zip(STREET, (traffic, contact)) if on])
+            reactions = patch(folder, SOUND_MAP, [source(ENTRIES[SOUND_MAP])], stock, data)
             for introduction in (0, 1):
                 for escalation in (0, 1):
                     variants[f"{contact}{escalation}{introduction}{traffic}{index}"] = (

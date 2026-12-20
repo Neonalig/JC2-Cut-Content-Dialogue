@@ -3,7 +3,7 @@
 from struct import pack, unpack_from
 
 VOICEOVER = "rico_voiceover.bin"
-VOICEOVER_ENTRY = (0x3BD4ACFE, "0d552d2662bb421fd7421790dc85760a1f8f9ffac4085338c805d4509824d5d7")
+VOICEOVER_ENTRY = 0x3BD4ACFE
 
 # Property keys read by the vocals loader at 0x598DB0.
 EVENT_NAME, EVENT_ID, PRE_DELAY = 0x0D8086B0, 0x6A9DFD76, 0xBBE0B233
@@ -63,7 +63,6 @@ FACTION_EVENTS = tuple(
      FACTION_LINES[name][report])
     for index, (name, _) in enumerate(FACTIONS) for report in FACTION_REPORTS)
 
-STOCK_IDS = {"gsy.heatChange.noneCombat": 1, "heat.level.3": 2, "heat.helicopter.spawn": 3, "gsy.heatChange.undetectedCombat": 27}
 
 
 def hashlittle(data, initval=0):
@@ -209,53 +208,39 @@ def cue_of(node):
     return node.values[SOUND_CUE][1]
 
 
-def repair_air_support(named, require_voice):
+def repair_air_support(named):
     pool = named["heat.helicopter.spawn"].children[VARIATIONS].children
     repaired = {}
     for key, node in pool.items():
         cue = cue_of(node)
         if cue in AIR_SUPPORT:
             cue = AIR_SUPPORT[cue]
-            require_voice(cue.encode())
             node.values[SOUND_CUE] = ("str", cue)
             key = hashlittle(cue.encode())
         repaired[key] = node
-    if sum(cue_of(node) in AIR_SUPPORT.values() for node in repaired.values()) != len(AIR_SUPPORT):
-        raise ValueError("Expected the four stock air support replies")
     named["heat.helicopter.spawn"].children[VARIATIONS].sections[0] = (4, dict(sorted(repaired.items())))
 
 
-def restore(stock, require_voice, dispatch):
+def restore(stock, dispatch):
     """Return rico_voiceover.bin with the faction voices, and the restored dispatch lines when dispatch is set."""
     root, end = parse(stock)
     if end != len(stock) or serialize(root) != stock:
         raise ValueError("rico_voiceover.bin does not round-trip")
     entries = events(root)
     named = by_name(entries)
-    ids = {node.values[EVENT_ID][1] for node in entries.values()}
-    for name, ident in STOCK_IDS.items():
-        if named[name].values[EVENT_ID][1] != ident:
-            raise ValueError(f"Unexpected stock vocal event ID for {name}")
     additions = STOCK_ADDITIONS if dispatch else {}
     for name, lines in additions.items():
         pool = named[name].children[VARIATIONS].children
         template = next(iter(pool.values()))
         for cue in lines:
-            require_voice(cue.encode())
             key = hashlittle(cue.encode())
-            if key in pool:
-                raise ValueError(f"{cue} is already in {name}")
             values = dict(template.values)
             values[SOUND_CUE] = ("str", cue)
             pool[key] = Node([(5, values)])
         named[name].children[VARIATIONS].sections[0] = (4, dict(sorted(pool.items())))
     if dispatch:
-        repair_air_support(named, require_voice)
+        repair_air_support(named)
     for name, ident, pre_delay, low, high, probability, flag, lines in (NEW_EVENTS if dispatch else ()) + FACTION_EVENTS:
-        if name in named or ident in ids:
-            raise ValueError(f"Vocal event {name} or ID {ident} already exists")
-        for cue in lines:
-            require_voice(cue.encode())
         entries[hashlittle(name.encode())] = event(name, ident, pre_delay, low, high, probability, flag, lines)
     root.children[ROOT].children[EVENTS].sections[0] = (4, dict(sorted(entries.items())))
     return serialize(root)

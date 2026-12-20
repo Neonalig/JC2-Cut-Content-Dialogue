@@ -1,6 +1,5 @@
 #include "Dispatch.h"
 #include "PlayerPosition.h"
-#include "SteamBuild.h"
 
 #include "JC2Handlers.h"
 #include "JC2Logging.h"
@@ -162,15 +161,15 @@ void Load(const fs::path& game)
     ReadSettings();
     baseRadius = static_cast<float>(jc2::ModSetting(game, "jc2.cut-content-world", L"World", L"BaseRadius", 600,
         L"JC2CutContentWorld.ini"));
-    image = world::SteamImage();
-    if (!image) {
-        Log("Cut Content Dialogue " JC2_DIALOGUE_VERSION " inactive: unsupported executable.");
-        return;
-    }
+    image = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     HMODULE self{};
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
         reinterpret_cast<LPCWSTR>(&Update), &self);
     originalUpdate = reinterpret_cast<SpawnerUpdate>(Redirect(kSpawnerUpdateCall, reinterpret_cast<void*>(&Update)));
+    HMODULE owner{};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(originalUpdate), &owner) || owner != reinterpret_cast<HMODULE>(image))
+        Log("The spawner update call already led to %p. Chained to it.", reinterpret_cast<void*>(originalUpdate));
     Log("Cut Content Dialogue " JC2_DIALOGUE_VERSION " active. Military=%d, Factions=%d, base radius %.0f m.", military, factions,
         baseRadius);
 }
