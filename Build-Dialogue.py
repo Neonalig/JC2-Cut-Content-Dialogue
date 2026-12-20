@@ -14,7 +14,7 @@ import Dispatch
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.6.4"
+VERSION = "0.6.5"
 DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"

@@ -1,6 +1,6 @@
 {
   "category": "Audio",
-  "description": "Restore unused civilian reactions, faction introductions and dispatch radio. Requires a Win32 ASI loader.",
+  "description": "Restore unused civilian reactions, faction introductions and dispatch radio.",
   "build": {
     "kind": "python",
     "script": "Build-Dialogue.py",
