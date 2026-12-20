@@ -156,7 +156,7 @@ void* Redirect(DWORD site, void* hook)
 void Load(const fs::path& game)
 {
     settingsFile = jc2::SettingsFile(game, "jc2.cut-content-dialogue", L"JC2CutContentDialogue.ini");
-    runtimeLog.Begin((game / L"JC2CutContentDialogue.log").c_str(),
+    runtimeLog.Begin((game / L"CutContentDialogue.log").c_str(),
         GetPrivateProfileIntW(L"General", L"Logging", 0, settingsFile.c_str()) != 0);
     ReadSettings();
     baseRadius = static_cast<float>(jc2::ModSetting(game, "jc2.cut-content-world", L"World", L"BaseRadius", 600,

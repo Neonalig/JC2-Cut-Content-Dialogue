@@ -2,7 +2,7 @@
 
 Restores unused civilian reactions to vehicle stunts. The mod adds the cut reactions to the stock roof and boat voice pools. Each reaction uses the original civilian voice and localization.
 
-The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `JC2CutContentDialogue.asi` raises the events the game lacks: military base alerts and faction elite voices.
+The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `CutContentDialogue.asi` raises the events the game lacks: military base alerts and faction elite voices.
 
 The pickup options restore the Sloth Demon explanations for black boxes, drug drops, and ancestral skulls. Each clip uses the first dialogue slot in the corresponding pickup script. Pickup changes support the stock game and the verified Enhanced Edition pickup bundles. Other loose overrides retain priority.
 

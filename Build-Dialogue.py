@@ -14,7 +14,7 @@ import Dispatch
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.6.5"
+VERSION = "0.6.6"
 DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -160,7 +160,7 @@ def installer(enhanced):
     cover = "fomod\\cover.png"
     config = xml.Element("config")
     required = xml.SubElement(config, "requiredInstallFiles")
-    xml.SubElement(required, "file", source="JC2CutContentDialogue-Install.md")
+    xml.SubElement(required, "file", source="CutContentDialogue-Install.md")
     steps = xml.SubElement(config, "installSteps", order="Explicit")
     page = xml.SubElement(steps, "installStep", name="Dialogue")
     groups = xml.SubElement(page, "optionalFileGroups", order="Explicit")
@@ -247,12 +247,12 @@ def build(game):
     from stage_asset_deltas import patch, source, stage_manifest, stage_descriptor, compatible_loose
 
     mod, stem = "jc2.cut-content-dialogue", "JC2CutContentDialogue"
-    output = ROOT / "releases" / f"JC2-Cut-Content-Dialogue-{VERSION}.zip"
+    output = ROOT / "releases" / f"Cut-Content-Dialogue-{VERSION}.zip"
     output.parent.mkdir(exist_ok=True)
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as temporary:
         stage = Path(temporary) / "stage"
-        folder = stage / "JC2AssetComposition/mods" / mod
+        folder = stage / "AssetComposition/mods" / mod
         folder.mkdir(parents=True)
         stock = read_archive(game, SOUND_MAP)
         voiceover = read_archive(game, Dispatch.VOICEOVER)
@@ -292,10 +292,10 @@ def build(game):
             ("Escalation", "Dispatch Radio", "Choose whether government dispatch, military dispatch and soldiers use their unused radio lines.", 1, toggles("Keep the retail radio lines.", "Restore 34 unused radio lines for sightings, escalation, lost contact, called-off searches, air support, security increases and base alerts."), {"group": "Dispatch Radio"}),
             ("Military", "Military Bases", "Choose whether bases radio an alert when heat starts near them or Rico enters one with heat.", 1, toggles("Keep bases silent.", "Play military dispatch and base soldier alerts. Needs Dispatch Radio."), {"apply": "immediate", "group": "Dispatch Radio"}),
             ("Factions", "Faction Voices", "Choose whether Roaches, Ular Boys and Reapers elites shout when their faction fights Rico.", 1, toggles("Keep faction elites silent.", "Restore 36 unused elite lines for attacks, searches and giving up."), {"apply": "immediate", "group": "Dispatch Radio"}),
-            ("Logging", "Diagnostic Logging", "Record military base alerts and faction heat changes in JC2CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record base alerts and faction voices."), {"apply": "immediate", "group": "Diagnostics"})])
-        descriptor_path = stage / "JC2AssetComposition/mods" / (mod + ".jc2settings.json")
+            ("Logging", "Diagnostic Logging", "Record military base alerts and faction heat changes in CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record base alerts and faction voices."), {"apply": "immediate", "group": "Diagnostics"})])
+        descriptor_path = stage / "AssetComposition/mods" / (mod + ".jc2settings.json")
         descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
-        descriptor["asi"] = stem + ".asi"
+        descriptor["asi"] = "CutContentDialogue.asi"
         descriptor_path.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
         build_plugin(stage)
         package = Path(temporary) / "package"

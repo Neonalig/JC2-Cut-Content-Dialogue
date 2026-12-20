@@ -14,7 +14,7 @@ Requires Asset Composition 0.9.8 or later and a Win32 ASI loader. Bug Fixes 0.4.
 
 Set Dispatch Radio, Military Bases and Faction Voices to Enabled and restart. Rico's own quips share the vocal channel, and each event has a cooldown, so expect some triggers to stay silent. Repeat a step a few times before reporting it.
 
-For diagnostics, set Diagnostic Logging to Enabled and enable Bug Fixes logging. `JC2CutContentDialogue.log` records each base alert as `Heat started ... Posted military.base.` or `Entered ... with heat. Posted military.base.`, and each faction voice as `Faction N heat H. Posted faction.<name>.<report>.` `JC2BugFixes.log` records each radio line as `Played radio line <cue>` or `Muted radio line <cue>`. A `Chained to it` line names a spawner hook another mod placed first. Both mods keep running.
+For diagnostics, set Diagnostic Logging to Enabled and enable Bug Fixes logging. `CutContentDialogue.log` records each base alert as `Heat started ... Posted military.base.` or `Entered ... with heat. Posted military.base.`, and each faction voice as `Faction N heat H. Posted faction.<name>.<report>.` `BugFixes.log` records each radio line as `Played radio line <cue>` or `Muted radio line <cue>`. A `Chained to it` line names a spawner hook another mod placed first. Both mods keep running.
 
 1. Start a fight in a town with no heat. Within a few fights, a male dispatcher should use a new report of violence, such as "This sector is under attack".
 2. Raise heat to level 2. Dispatch should say "Backup request granted" or a similar line.
