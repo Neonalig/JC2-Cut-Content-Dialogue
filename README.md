@@ -20,6 +20,8 @@ The package contains deltas and in-game settings. Enable the settings from Mods 
 
 Traffic Reactions restores 12 unused clips for vehicle thefts, near misses and collisions. Contact Reactions restores 11 for pushes and grapples. Both replace selected slots in the original voice pools. Select Stock Lines for either group to leave those events unchanged.
 
+Preview 0.6.7 requests an evade voice when a civilian starts fleeing within 45 m of Rico's honking car in free roam. The native side-jump voice and the restored traffic voice pool use the same event. Install Vehicle Improvements 0.8.16 for pedestrian horn alerts. Diagnostic Logging records flee and side-jump voice requests.
+
 ## Dispatch Radio
 
 Dispatch Radio applies after a restart. Military Bases, Faction Voices and Diagnostic Logging apply at once.

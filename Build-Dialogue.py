@@ -14,7 +14,7 @@ import Dispatch
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Cut Content Dialogue"
-VERSION = "0.6.6"
+VERSION = "0.6.7"
 DESCRIPTION = "Restore unused civilian stunt and street reactions, faction pickup introductions and dispatch radio."
 SOUND_MAP = "soundeventmap.bin"
 DIALOGUE_LOOKUP = "dialog_mission_specific_lookup.bin"
@@ -286,13 +286,13 @@ def build(game):
         stage_descriptor(stage, mod, TITLE, stem, VERSION, "0.9.8", [
             ("Stunts", "Stunt Reactions", "Choose which unused civilian stunt dialogue joins the original voice pools.", 3,
              [(i, profile[0], profile[1]) for i, profile in enumerate(PROFILES)]),
-            ("Traffic", "Traffic Reactions", "Choose whether to restore civilian dialogue for traffic incidents.", 1, toggles("Keep the retail traffic lines.", "Restore 12 unused clips for thefts, near misses and collisions.")),
+            ("Traffic", "Traffic Reactions", "Choose whether to restore civilian dialogue for traffic incidents.", 1, toggles("Keep the retail traffic lines.", "Restore 12 unused clips for thefts, near misses and collisions. Civilians can shout an evade line when fleeing a honking car.")),
             ("Contact", "Contact Reactions", "Choose how civilians react when pushed or grappled.", 1, toggles("Keep the retail contact lines.", "Restore 11 unused push and grapple reaction clips.")),
             ("Introductions", "Faction Introductions", "Choose whether first-time faction item pickups include the restored explanation.", 1, toggles("Keep the original pickup dialogue.", "Play Sloth Demon explanations for black boxes, drug drops and ancestral skulls.")),
             ("Escalation", "Dispatch Radio", "Choose whether government dispatch, military dispatch and soldiers use their unused radio lines.", 1, toggles("Keep the retail radio lines.", "Restore 34 unused radio lines for sightings, escalation, lost contact, called-off searches, air support, security increases and base alerts."), {"group": "Dispatch Radio"}),
             ("Military", "Military Bases", "Choose whether bases radio an alert when heat starts near them or Rico enters one with heat.", 1, toggles("Keep bases silent.", "Play military dispatch and base soldier alerts. Needs Dispatch Radio."), {"apply": "immediate", "group": "Dispatch Radio"}),
             ("Factions", "Faction Voices", "Choose whether Roaches, Ular Boys and Reapers elites shout when their faction fights Rico.", 1, toggles("Keep faction elites silent.", "Restore 36 unused elite lines for attacks, searches and giving up."), {"apply": "immediate", "group": "Dispatch Radio"}),
-            ("Logging", "Diagnostic Logging", "Record military base alerts and faction heat changes in CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record base alerts and faction voices."), {"apply": "immediate", "group": "Diagnostics"})])
+            ("Logging", "Diagnostic Logging", "Record military base alerts, faction heat changes and civilian evade voice requests in CutContentDialogue.log.", 0, toggles("Keep diagnostic logging off.", "Record base alerts, faction voices and evade requests."), {"apply": "immediate", "group": "Diagnostics"})])
         descriptor_path = stage / "AssetComposition/mods" / (mod + ".jc2settings.json")
         descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
         descriptor["asi"] = "CutContentDialogue.asi"

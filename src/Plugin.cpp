@@ -2,12 +2,15 @@
 #include "PlayerPosition.h"
 
 #include "JC2Handlers.h"
+#include "JC2Callbacks.h"
+#include "JC2GameplayPatches.h"
 #include "JC2Logging.h"
 #include "JC2Settings.h"
 
 #include <Windows.h>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -34,6 +37,7 @@ jc2::logging::Live runtimeLog;
 fs::path settingsFile;
 jc2::LiveSettings liveSettings{"jc2.cut-content-dialogue"};
 bool military = true, factions = true;
+bool trafficReactions = true;
 float baseRadius = 600.0f;
 
 // Game thread only.
@@ -61,6 +65,118 @@ void Log(const char* format, auto... values)
     char line[256];
     std::snprintf(line, sizeof(line), format, values...);
     runtimeLog.Write(line);
+}
+
+struct CharacterRef
+{
+    const BYTE* object{};
+    const BYTE* control{};
+};
+
+struct StrongRef : CharacterRef
+{
+    explicit StrongRef(const BYTE* weak)
+    {
+        if (weak)
+            reinterpret_cast<CharacterRef*(__thiscall*)(const BYTE*, CharacterRef*)>(At(0x6D4A10))(weak, this);
+    }
+
+    ~StrongRef()
+    {
+        if (control)
+            reinterpret_cast<void(__thiscall*)(CharacterRef*)>(At(0x555BB0))(this);
+    }
+};
+
+const BYTE* HonkingCar()
+{
+    const auto* manager = Read<const BYTE*>(At(0x118FB24), 0);
+    const auto* player = manager ? Read<const BYTE*>(manager, 0x3570) : nullptr;
+    const auto* local = player ? Read<const BYTE*>(player, 0x48) : nullptr;
+    if (!local || Read<const BYTE*>(local, 0) != At(0xEB881C))
+        return nullptr;
+    const auto* vehicle = reinterpret_cast<const BYTE*(__thiscall*)(const BYTE*)>(At(0x6962E0))(local);
+    if (!vehicle || Read<const BYTE*>(vehicle, 0) != At(0xEBFF64) || !Read<BYTE>(vehicle, 0xD9E) ||
+        Read<BYTE>(vehicle, 0xD9F))
+        return nullptr;
+    const auto* heat = Read<const BYTE*>(At(kHeatState), 0);
+    const auto* mission = Read<const BYTE*>(At(0x11919FC), 0);
+    if (!heat || !mission || Read<const BYTE*>(mission, 0xD8))
+        return nullptr;
+    const auto phase = Read<DWORD>(heat, kPhase);
+    if (phase == 3 || (phase == 2 && Read<float>(heat, kGovernmentHeat) > 0.0f))
+        return nullptr;
+    const StrongRef seat(vehicle + 0x180);
+    const StrongRef driver(seat.object ? seat.object + 0xC0 : nullptr);
+    return driver.object && driver.object - 0xF0 == local ? vehicle : nullptr;
+}
+
+void SpeakEvade(BYTE* command)
+{
+    const auto* vehicle = HonkingCar();
+    const auto* actorInterface = Read<const BYTE*>(command, 0x14);
+    const auto* actor = actorInterface ? actorInterface - 0xF0 : nullptr;
+    if (!vehicle || !actor || Read<const BYTE*>(actor, 0) != At(0xEB881C))
+        return;
+    const float dx = Read<float>(actor, 0x18C) - Read<float>(vehicle, 0x318);
+    const float dy = Read<float>(actor, 0x190) - Read<float>(vehicle, 0x31C);
+    const float dz = Read<float>(actor, 0x194) - Read<float>(vehicle, 0x320);
+    if (!(dx * dx + dz * dz <= 45.0f * 45.0f && std::abs(dy) <= 4.0f))
+        return;
+
+    auto* manager = Read<BYTE*>(At(0x119031C), 0);
+    const auto event = Read<DWORD>(At(0x11FDE8C), 0); // CIVILIAN_EVADE
+    auto* controller = Read<BYTE*>(command, 0x10);
+    if (!manager || !controller)
+        return;
+    CharacterRef subject{};
+    using Subject = CharacterRef*(__thiscall*)(BYTE*, CharacterRef*);
+    Read<Subject>(Read<const BYTE*>(controller, 0), 0x34)(controller, &subject);
+    if (subject.object != actorInterface)
+    {
+        reinterpret_cast<void(__thiscall*)(CharacterRef*)>(At(0x555BB0))(&subject);
+        return;
+    }
+
+    // Use the side-jump vocal path. The vocal manager consumes the subject reference and releases the event lock.
+    reinterpret_cast<void(__thiscall*)(const DWORD*)>(At(0x5A2EF0))(&event);
+    reinterpret_cast<void(__thiscall*)(BYTE*, DWORD, CharacterRef, DWORD)>(At(0x900A20))
+        (manager, event, subject, Read<DWORD>(actor, 0x480));
+    Log("Flee near honking car: requested CIVILIAN_EVADE.");
+}
+
+int __fastcall UpdateFlee(BYTE* command, void*, float elapsed)
+{
+    const bool starting = trafficReactions && Read<unsigned>(command, 0x58) == 1;
+    const int result = reinterpret_cast<int(__thiscall*)(BYTE*, float)>(At(0x834AC0))(command, elapsed);
+    if (starting && Read<unsigned>(command, 0x58) == 2)
+        SpeakEvade(command);
+    return result;
+}
+
+void __fastcall SideJumpVoice(BYTE* command, void*)
+{
+    reinterpret_cast<void(__thiscall*)(BYTE*)>(At(0x8243B0))(command);
+    Log("Side jump: native CIVILIAN_EVADE request.");
+}
+
+void InstallEvadeVoices()
+{
+    if (trafficReactions)
+    {
+        const bool installed = jc2::ReplaceCallback(reinterpret_cast<void**>(At(0xEC5760)), At(0x834AC0),
+            reinterpret_cast<void*>(&UpdateFlee));
+        Log(installed ? "Installed horn flee voice." : "Horn flee voice unavailable: native callback changed.");
+    }
+    jc2::Patch site[]{
+        {0x6D8CA3, reinterpret_cast<void*>(&SideJumpVoice), 0xE8, {0xE8, 0x08, 0xB7, 0x14, 0x00}, 5},
+    };
+    jc2::HookTiming timing;
+    if (!std::memcmp(At(site[0].va), site[0].expected.data(), site[0].size) &&
+        jc2::WriteGameplayPatches(image, site, true, timing))
+        Log("Installed side-jump voice diagnostics.");
+    else
+        Log("Could not install side-jump voice diagnostics.");
 }
 
 void ReadSettings()
@@ -159,6 +275,7 @@ void Load(const fs::path& game)
     runtimeLog.Begin((game / L"CutContentDialogue.log").c_str(),
         GetPrivateProfileIntW(L"General", L"Logging", 0, settingsFile.c_str()) != 0);
     ReadSettings();
+    trafficReactions = GetPrivateProfileIntW(L"General", L"Traffic", 1, settingsFile.c_str()) != 0;
     baseRadius = static_cast<float>(jc2::ModSetting(game, "jc2.cut-content-world", L"World", L"BaseRadius", 600,
         L"JC2CutContentWorld.ini"));
     image = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
@@ -166,6 +283,7 @@ void Load(const fs::path& game)
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
         reinterpret_cast<LPCWSTR>(&Update), &self);
     originalUpdate = reinterpret_cast<SpawnerUpdate>(Redirect(kSpawnerUpdateCall, reinterpret_cast<void*>(&Update)));
+    InstallEvadeVoices();
     HMODULE owner{};
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(originalUpdate), &owner) || owner != reinterpret_cast<HMODULE>(image))
