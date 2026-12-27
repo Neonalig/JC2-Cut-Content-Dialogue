@@ -1,6 +1,6 @@
 # Cut Content Dialogue
 
-Requires Asset Composition 0.9.8 or later and a Win32 ASI loader. Bug Fixes 0.4.28 or later keeps dispatch silent outside government heat. Enable the ZIP in Vortex and deploy. In Mods > Cut Content Dialogue, choose stunt, traffic and contact reactions, faction introductions and dispatch radio. Accept changes and restart JC2. The game creates overrides from its local archives. The supported Enhanced Edition pickups are composed automatically. Other loose overrides retain priority.
+Requires [Asset Composition](https://github.com/Neonalig/JC2-Asset-Composition) and a Win32 ASI loader. [Bug Fixes](https://github.com/Neonalig/JC2-Bug-Fixes) keeps dispatch silent outside government heat. Enable the ZIP in Vortex and deploy. In Mods > Cut Content Dialogue, choose stunt, traffic and contact reactions, faction introductions and dispatch radio. Accept changes and restart JC2. The game creates overrides from its local archives. The supported [Enhanced Edition](https://github.com/Neonalig/JC2-Enhanced-Edition-FOMOD) pickups are composed automatically. Other loose overrides retain priority.
 
 ## Playtest
 
@@ -9,7 +9,7 @@ Requires Asset Composition 0.9.8 or later and a Win32 ASI loader. Bug Fixes 0.4.
 3. On an early save, collect a Reapers black box, a Roaches drug drop, and an Ular Boys skull. Check that the Sloth Demon introduces each collectible at the first native dialogue slot and that all three pickups still register.
 4. Try taking civilian vehicles, passing near pedestrians, bumping into civilians on foot and grappling them. Repeat with different voices. Each option replaces selected slots and keeps the other lines in rotation.
 5. If a line sounds wrong or fails to play, note the stunt or collectible, the game language, and the selected options.
-6. With Vehicle Improvements 0.8.16 and Traffic Reactions enabled, drive and honk near pedestrians. Listen for scared lines from fleeing civilians and side jumps. Enable Diagnostic Logging and include `Flee near honking car` and `Side jump` voice request lines. The native voice cooldowns still apply.
+6. With [Vehicle Improvements](https://github.com/Neonalig/JC2-Vehicle-Improvements) and Traffic Reactions enabled, drive and honk near pedestrians. Listen for scared lines from fleeing civilians and side jumps. Enable Diagnostic Logging and include `Flee near honking car` and `Side jump` voice request lines. The native voice cooldowns still apply.
 
 ## Dispatch Radio
 

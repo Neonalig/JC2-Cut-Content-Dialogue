@@ -1,61 +1,31 @@
 # Cut Content Dialogue
 
-Restores unused civilian reactions to vehicle stunts. The mod adds the cut reactions to the stock roof and boat voice pools. Each reaction uses the original civilian voice and localization.
+![Cut Content Dialogue](artwork/cover.png)
 
-The dispatch options restore 34 unused government dispatch, military dispatch and soldier radio lines with their original subtitles. They join stock vocal pools in `rico_voiceover.bin` or answer game events the stock voiceover leaves silent. `CutContentDialogue.asi` raises the events the game lacks: military base alerts and faction elite voices.
+Civilians react to roof and boat stunts, vehicle thefts, near misses, collisions, pushes and grapples. Traffic Reactions restores 12 clips and Contact Reactions restores 11. With [Vehicle Improvements](https://github.com/Neonalig/JC2-Vehicle-Improvements) enabled, pedestrians fleeing a honking car can also shout as they run.
 
-The pickup options restore the Sloth Demon explanations for black boxes, drug drops, and ancestral skulls. Each clip uses the first dialogue slot in the corresponding pickup script. Pickup changes support the stock game and the verified Enhanced Edition pickup bundles. Other loose overrides retain priority.
+**Faction Introductions** restores Sloth Demon's explanations when you first collect black boxes, drug drops and ancestral skulls. The mod supports the original and [Enhanced Edition](https://github.com/Neonalig/JC2-Enhanced-Edition-FOMOD) pickup scripts. Other loose replacements take priority.
 
-[Installation and playtest](INSTALL.md) · [Cut dialogue reference](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2#More_civilian_dialogue)
+**Dispatch Radio** restores 34 police, military and soldier lines with subtitles. **Military Bases** adds alerts on entering a base with heat or starting a pursuit nearby. **Faction Voices** restores 36 lines for guerrilla attacks, searches and retreats.
 
-Building requires Python 3.10+, Node.js, CMake, MSVC for Win32 and the sibling Vortex Extension, Asset Composition and Cut Content World repositories.
+The game plays the recordings from your installed voice banks. [Bug Fixes](https://github.com/Neonalig/JC2-Bug-Fixes) keeps government dispatch quiet during faction fights. See the [radio events and cooldowns](RADIO.md) and [cut dialogue reference](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2#More_civilian_dialogue).
+
+## Installation
+
+Requires Steam Just Cause 2, a Win32 ASI loader and [Asset Composition](https://github.com/Neonalig/JC2-Asset-Composition). Install and deploy the ZIP through Vortex. Open **Mods > Cut Content Dialogue** in the main or pause menu. Restart after changing voice pools, introductions or Dispatch Radio. Military Bases and Faction Voices apply immediately.
+
+- [Installation and testing](INSTALL.md)
+- [Find Just Cause 2 mods on Nexus Mods](https://www.nexusmods.com/games/justcause2/mods)
+- [Download Vortex](https://www.nexusmods.com/site/mods/1)
+
+## Build
+
+Use Python 3.10+ and Node.js, with CMake and Visual Studio's Win32 C++ tools. Keep [Asset Composition](https://github.com/Neonalig/JC2-Asset-Composition), [Vortex Extension](https://github.com/Neonalig/JC2-Vortex-Extension) and [Cut Content World](https://github.com/Neonalig/JC2-Cut-Content-World) beside this repository. Run from this folder to create the ZIP in `releases/`.
 
 ```powershell
-python Build-Dialogue.py --game 'path/to/Just Cause 2'
+python Build-Dialogue.py --game "<game folder>"
 ```
 
-The builder reads `soundeventmap.bin`, `rico_voiceover.bin` and the three stock pickup templates, then builds and tests the ASI. It verifies every restored clip name against `dialog_mission_specific_lookup.bin`. The package uses the installed game voice banks.
+The builder checks clip names against `dialog_mission_specific_lookup.bin`, builds and tests the ASI, then packages the edits.
 
-The package contains deltas and in-game settings. Enable the settings from Mods > Cut Content Dialogue and restart JC2.
-
-Traffic Reactions restores 12 unused clips for vehicle thefts, near misses and collisions. Contact Reactions restores 11 for pushes and grapples. Both replace selected slots in the original voice pools. Select Stock Lines for either group to leave those events unchanged.
-
-Preview 0.6.7 requests an evade voice when a civilian starts fleeing within 45 m of Rico's honking car in free roam. The native side-jump voice and the restored traffic voice pool use the same event. Install Vehicle Improvements 0.8.16 for pedestrian horn alerts. Diagnostic Logging records flee and side-jump voice requests.
-
-## Dispatch Radio
-
-Dispatch Radio applies after a restart. Military Bases, Faction Voices and Diagnostic Logging apply at once.
-
-| Event | Lines | Cooldown | Probability |
-| --- | --- | --- | --- |
-| Heat goes straight to combat | Stock pool plus `govdispatch_m_xx_32`, `34` to `36`, reports of violence | Stock | Stock |
-| Undetected Rico is spotted | Stock pool plus `govdispatch_f_xx_22`, `23`, hostile spotted | Stock | Stock |
-| Heat rises to level 3 | Stock pool plus `govgrunt1_m_xx_17`, `19`, `24`, soldiers call for reinforcements | Stock | Stock |
-| Helicopter spawns | `govdispatch_f_xx_16` to `19`, air support inbound, replacing the missing `m_xx` names, plus `govgrunt1_m_xx_23`, backup ETA | Stock | Stock |
-| Search turns into combat | `govdispatch_f_xx_02`, `04`, `22`, `23` | 30 to 120 s | 0.8 |
-| Combat turns into search | `govdispatch_f_xx_07` to `09`, target lost, `mildispatch_m_xx_01`, target escaped | 30 to 120 s | 0.75 |
-| Search ends | `govdispatch_f_xx_10` to `12`, search called off | 60 to 300 s | 0.8 |
-| Heat rises to level 2 | `govdispatch_f_xx_21`, `24`, `m_xx_33`, `37`, backup granted | 30 to 120 s | 1 |
-| Heat rises to level 4 or 5 | `mildispatch_m_xx_02`, `03`, pursue the target, plus the level 2 lines | 30 to 120 s | 1 |
-| Security increases | `govdispatch_f_xx_20`, Baby Panay orders increased security | 10 to 60 s | 1 |
-| Heat starts within the base radius, or Rico enters a base with heat | `mildispatch_m_xx_02`, `03`, plus `govgrunt1_m_xx_11`, `25` to `29`, base alerts | 60 to 240 s | 1 |
-
-An event cannot play again until its minimum cooldown passes and always can after its maximum. Probability applies in between. The game also spaces all of Rico's vocal events 10 to 30 seconds apart, so a trigger during that gap stays silent.
-
-The security increase is the game's `ply.heat.increased` event. It fires when chaos crosses the next threshold, alongside the security popup and the extra heat bar segment.
-
-The military base alert needs the plugin and Military Bases. It uses the Cut Content World base list and its Base Response Radius, 600 m by default, and waits 2 minutes between base entries.
-
-Heat level events also fire for faction heat. Install Bug Fixes to keep dispatch silent outside government heat. Bug Fixes lets the security order play at any time.
-
-## Faction Voices
-
-The plugin follows each guerrilla faction's heat on Rico and posts a faction event as it changes. Faction heat only rises when that faction turns on Rico, so fights between factions stay silent. Bug Fixes does not mute these lines.
-
-| Event | Roaches, `f1elite1` | Ular Boys, `f2elite1` | Reapers, `f3elite1` | Cooldown | Probability |
-| --- | --- | --- | --- | --- | --- |
-| Faction heat rises from zero, or rises again after a search | `07` to `12`, attack | `07` to `12`, attack | `07` to `12`, attack | 30 to 120 s | 1 |
-| Faction heat falls for 4 s, the faction lost sight of Rico | `04` to `06`, find him | `01` to `03`, find him | `01` to `03`, search the area | 30 to 120 s | 0.8 |
-| Faction heat returns to zero | `01` to `03`, give up | `04` to `06`, give up | `04` to `06`, give up | 60 to 300 s | 1 |
-
-Faction heat index 1 speaks the Roaches lines, 2 the Ular Boys and 3 the Reapers, the order of the game's `msy.fN.popular` events and the voice file names.
+Just Cause 2 © 2010 Square Enix Ltd. Developed by Avalanche Studios. All game assets, trademarks and other third-party materials belong to their respective owners. This unofficial project is not affiliated with or endorsed by Square Enix or Avalanche Studios.
